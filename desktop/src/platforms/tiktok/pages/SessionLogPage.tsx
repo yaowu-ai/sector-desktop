@@ -1,10 +1,13 @@
 ﻿import { Button, Card, DatePicker, Empty, Input, Modal, Select, Space, Tabs, Tag, Typography, message } from 'antd'
 import type { Dayjs } from 'dayjs'
+import dayjs from 'dayjs'
 import { FilterX, PlayCircle, RefreshCw, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { usePlatformContext } from '../../../app/PlatformContext'
 import { PageHeader } from '../../../components/PageHeader'
+import { AssistantAnalyzeButton, AssistantEvidenceNotice, useAssistantEvidenceNavigation } from '../../../components/assistant/AssistantPageTools'
+import type { AssistantEvidence } from '../../../services/assistantTypes'
 import { LogBlock } from '../../../components/LogViewer'
 import { clearSessionLog, loadConfig, tailSessionLog } from '../../../services/api'
 import type { Account, Platform } from '../../../services/types'
@@ -62,6 +65,13 @@ export function SessionLogPage() {
   const [logExists, setLogExists] = useState<boolean | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [clearing, setClearing] = useState(false)
+  const [assistantEvidence, setAssistantEvidence] = useState<AssistantEvidence | null>(null)
+  useAssistantEvidenceNavigation('sessions', ({ evidence }) => {
+    setAccountId(evidence.accountId)
+    setTimeRange(evidence.startTs && evidence.endTs ? [dayjs(evidence.startTs), dayjs(evidence.endTs)] : null)
+    setTaskType(undefined); setStatus(undefined); setKeyword('')
+    setAssistantEvidence(evidence)
+  })
 
   const accountPlatformMap = useMemo(
     () => new Map(accounts.map((account) => [account.id, account.platform])),
@@ -193,6 +203,7 @@ export function SessionLogPage() {
         description={`集中查看 ${currentPlatformDefinition.localeName} 的 sessions.log 原始运行日志。`}
         extra={
           <Space>
+            <AssistantAnalyzeButton accountId={accountId} timeRange={timeRange} />
             <Button icon={<RefreshCw size={16} />} loading={refreshing} onClick={() => void reloadLog()}>
               重新读取
             </Button>
@@ -205,6 +216,8 @@ export function SessionLogPage() {
           </Space>
         }
       />
+
+      <AssistantEvidenceNotice evidence={assistantEvidence} onClose={() => setAssistantEvidence(null)} />
 
       <Card className="shell-alert">
         <Space wrap size={12}>

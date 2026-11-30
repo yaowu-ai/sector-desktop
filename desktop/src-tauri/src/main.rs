@@ -36,6 +36,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::assistant::query_assistant,
+            commands::assistant::get_assistant_evidence,
             commands::config::get_project_paths,
             commands::config::load_config,
             commands::config::load_scheduler_config,
