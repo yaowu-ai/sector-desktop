@@ -16,7 +16,8 @@ function load(relative, overrides = {}) {
   vm.runInNewContext(source, { exports, Date, Number, Set, Map, URL, console,
     AbortController, AbortSignal, TextEncoder, TextDecoder, setTimeout, clearTimeout, fetch: overrides.fetch,
     window: overrides.window, CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
-    require: id => overrides[id] ?? (id === '../../services/assistantScope' ? load('services/assistantScope.ts') : require(id)),
+    require: id => overrides[id] ?? (id === '../../services/assistantScope' ? load('services/assistantScope.ts')
+      : id === './AssistantMarkdown' ? { AssistantMarkdown: () => null } : require(id)),
   }, { filename });
   return exports;
 }

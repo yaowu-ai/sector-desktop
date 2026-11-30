@@ -8,6 +8,7 @@ import { formatAssistantScope } from '../../services/assistantScope'
 import type { AssistantEvidence, AssistantMessage, AssistantScope, AssistantToolResult } from '../../services/assistantTypes'
 import { AssistantResult } from './AssistantResult'
 import { AssistantDrawerShell } from './AssistantDrawerShell'
+import { AssistantMarkdown } from './AssistantMarkdown'
 import type { AssistantSeed } from './AssistantLauncher'
 
 interface Entry { id: number; question: string; scope: AssistantScope; answer?: string; error?: string; results: AssistantToolResult[] }
@@ -76,7 +77,7 @@ function AssistantEntry({ entry, onFollowUp, disabled }: { entry: Entry; onFollo
   const hasPeriod = entry.results.some(result => result.scope.startTs && result.scope.endTs)
   return <article className="assistant-entry"><div className="assistant-question">{entry.question}</div>
     <p className="assistant-meta">{scopes.length ? `本次依据范围：${scopes.join('；')}` : `数据范围：${formatAssistantScope(entry.scope)}`}</p>
-    {entry.answer && <div className="assistant-answer">{entry.answer}</div>}
+    {entry.answer && <AssistantMarkdown content={entry.answer} />}
     {entry.error && <Alert type="warning" showIcon message={entry.error} action={<Button size="small" disabled={disabled} onClick={() => onFollowUp(entry.question)}>重试</Button>} />}
     <AssistantResult results={entry.results} onEvidence={viewEvidence} />
     {entry.answer && <div className="assistant-followups"><Button size="small" disabled={disabled} onClick={() => onFollowUp('请进一步说明上面异常或失败的原因，并附上证据。')}>继续分析异常</Button>
