@@ -1,0 +1,353 @@
+{
+  "version": 3,
+  "mode": "code-bugfix",
+  "diagnosis_source": "direct-repository-evidence",
+  "active": false,
+  "phase": "terminal",
+  "terminal_state": "PASS",
+  "repository_root": "E:\\YAOWU\\yangHao\\account-matrix",
+  "direct_evidence_lock": {
+    "schema_version": 1,
+    "kind": "direct-evidence-lock",
+    "producer": "code-bugfix",
+    "lock_id": "assistant-drawer-20261130",
+    "status": "DIRECT_EVIDENCE_LOCKED",
+    "locked_at": "2026-11-30T05:31:20.910861+00:00",
+    "source_context": {
+      "analysis_class": "trivial",
+      "trivial_basis": "Actual component tree directly proves presentation ownership mismatch; no pixel claim is consumed",
+      "investigation_boundary": "Assistant containers and scoped layout CSS",
+      "repository_root": "E:\\YAOWU\\yangHao\\account-matrix",
+      "code_revision": null,
+      "providers_used": [
+        "user",
+        "repository",
+        "local-command"
+      ],
+      "external_evidence_required": false,
+      "context7": {
+        "status": "N/A",
+        "reason": "Actual local component entry proves missing drawer; no external semantics required"
+      },
+      "deepwiki": {
+        "status": "N/A",
+        "reason": "Existing installed antd Drawer is the local component baseline"
+      }
+    },
+    "failure_object": {
+      "trigger_input": "Open header assistant",
+      "state_environment": "Header-owned custom fixed aside",
+      "failing_signal": "No right-drawer owner and main-page space reservation",
+      "expected_behavior": {
+        "statement": "Right-side body drawer with independent scroll body and composer footer",
+        "authority_evidence_ids": [
+          "E0"
+        ]
+      },
+      "actual_behavior": "Component returns aside and adds body class; screenshot shows compressed chat and high composer",
+      "affected_boundary": "Assistant UI container",
+      "nearby_objects_not_accepted": [
+        "Model API success"
+      ]
+    },
+    "evidence": [
+      {
+        "id": "E0",
+        "kind": "user",
+        "provider": "user",
+        "summary": "User requires a right-side drawer",
+        "source_anchor": {
+          "type": "conversation",
+          "ref": "current user clarification"
+        },
+        "captured_at": "2026-11-30T05:31:20.910861+00:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": false,
+        "proves": [
+          "User requires a right-side drawer"
+        ],
+        "does_not_prove": [
+          "Exact browser pixel geometry"
+        ],
+        "redacted": true
+      },
+      {
+        "id": "E1",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "Launcher is mounted in header controls",
+        "source_anchor": {
+          "type": "source",
+          "ref": "desktop/src/components/AppShell.tsx:418",
+          "path": "desktop/src/components/AppShell.tsx",
+          "line": 418,
+          "content_sha256": "a6f93004d9bef1c6b3cf8d0baad7f8e8f8fc7047e4440e78cdd6374036ac12d2"
+        },
+        "captured_at": "2026-11-30T05:31:20.910861+00:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "proves": [
+          "Launcher is mounted in header controls"
+        ],
+        "does_not_prove": [
+          "Exact browser pixel geometry"
+        ],
+        "redacted": true
+      },
+      {
+        "id": "E2",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "Header owns fixed height and backdrop filter",
+        "source_anchor": {
+          "type": "source",
+          "ref": "desktop/src/styles/globals.css:2555",
+          "path": "desktop/src/styles/globals.css",
+          "line": 2555,
+          "content_sha256": "cbbbcbe9a7571b3d393144a0fbffaa3ba659355875a4687ffb80df660c5ad449"
+        },
+        "captured_at": "2026-11-30T05:31:20.910861+00:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "proves": [
+          "Header owns fixed height and backdrop filter"
+        ],
+        "does_not_prove": [
+          "Exact browser pixel geometry"
+        ],
+        "redacted": true
+      },
+      {
+        "id": "E3",
+        "kind": "reproduction",
+        "provider": "local-command",
+        "summary": "Actual component probe returns aside and mutates body assistant-workspace-open",
+        "source_anchor": {
+          "type": "command",
+          "ref": "node desktop/tests/assistant_drawer.test.cjs --probe-only"
+        },
+        "captured_at": "2026-11-30T05:31:20.910861+00:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "proves": [
+          "Actual component probe returns aside and mutates body assistant-workspace-open"
+        ],
+        "does_not_prove": [
+          "Exact browser pixel geometry"
+        ],
+        "redacted": true
+      }
+    ],
+    "equivalent_reproduction_reason": "Real component entry executed with external auth/model boundaries replaced; exact browser rendering is separate verification.",
+    "claims": [
+      {
+        "id": "RC1",
+        "status": "root-cause",
+        "statement": "Header-owned fixed aside and workspace reservation implement the wrong presentation owner instead of a body drawer",
+        "evidence_ids": [
+          "E1",
+          "E2",
+          "E3"
+        ],
+        "does_not_prove": [
+          "Exact pixel geometry"
+        ],
+        "consumers": [
+          "causal_chain.EG1",
+          "repair_handoff",
+          "red",
+          "green",
+          "audit"
+        ],
+        "challenge": "Could current assistant already use a body portal?",
+        "would_disprove": "Actual entry returns a Drawer and does not mutate workspace geometry"
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "H1",
+        "status": "root-cause",
+        "claim_id": "RC1",
+        "statement": "Header-owned fixed aside and workspace reservation implement the wrong presentation owner instead of a body drawer",
+        "evidence_for_ids": [
+          "E1",
+          "E2",
+          "E3"
+        ],
+        "evidence_against_ids": [],
+        "challenge": "Could current assistant already use a body portal?",
+        "would_disprove": "Actual entry returns a Drawer and does not mutate workspace geometry"
+      }
+    ],
+    "directness_challenge": {
+      "challenge": "Could current assistant already use a body portal?",
+      "would_disprove": "Actual entry returns a Drawer and does not mutate workspace geometry",
+      "conclusion": "Local entry returns direct aside and mutates page class before any model call",
+      "evidence_ids": [
+        "E1",
+        "E3"
+      ]
+    },
+    "causal_chain": {
+      "first_wrong_step": "Render header-owned fixed aside instead of a body drawer",
+      "first_wrong_step_edge_id": "EG1",
+      "fix_interruption_point": "Body-portaled Drawer shell and removal of main-page margin mutation",
+      "edges": [
+        {
+          "id": "EG1",
+          "from": "Open header assistant",
+          "to": "Render aside and reserve main-page space",
+          "relation": "Direct panel output remains inside header tree",
+          "evidence_ids": [
+            "E1",
+            "E3"
+          ]
+        },
+        {
+          "id": "EG2",
+          "from": "Render aside and reserve main-page space",
+          "to": "Assistant shares header and workspace geometry",
+          "relation": "Panel ownership and page mutation couple unrelated layout",
+          "evidence_ids": [
+            "E2",
+            "E3"
+          ]
+        }
+      ]
+    },
+    "contradictions": [],
+    "open_unknowns": [],
+    "repair_handoff": {
+      "readiness": "READY_FOR_DECISION",
+      "consumer": "$code-bugfix",
+      "root_cause_claim_id": "RC1",
+      "repair_boundary": "Assistant shell, panel, launcher, scoped CSS and focused tests only",
+      "regression_observable": "Right placement, document.body container, flex scroll body, footer slot, retained owner when closed, no page class mutation",
+      "constraints": [
+        "Preserve conversation and cancellation",
+        "No server or executor edits"
+      ],
+      "risk_decisions": []
+    }
+  },
+  "direct_lock_acceptance": {
+    "accepted": true,
+    "accepted_lock_sha256": "6e6ad3f44ee9ac5f46bea6cd28837fafada6890c09c1f5d947086171e73ce4ed",
+    "source_anchors_current": true,
+    "checked_at": "2026-11-30T05:31:38.027213+00:00"
+  },
+  "repair_authorized": true,
+  "operational_risk": {
+    "cache_invalidation": false,
+    "version_bump": false,
+    "historical_recompute": false,
+    "migration": false,
+    "data_repair": false,
+    "destructive_change": false,
+    "rollout_change": false,
+    "external_call_increase": false
+  },
+  "decision": {
+    "action": "auto-implement",
+    "reason": "User clarified right drawer during active repair; local presentation-only correction",
+    "evidence_ids": [
+      "E0",
+      "E1",
+      "E3"
+    ],
+    "risk_approved": true,
+    "resolved_lock_risk_ids": []
+  },
+  "red_green": {
+    "red": {
+      "command": "node desktop/tests/assistant_drawer.test.cjs",
+      "result": "exit1: actual root aside instead of drawer; closed owner absent; body geometry mutation present",
+      "same_failure_object": true,
+      "same_causal_chain": true
+    },
+    "green": {
+      "command": "node desktop/tests/assistant_drawer.test.cjs",
+      "result": "exit0:4 passed; body drawer ownership, right placement, footer/body slots, no workspace mutation and loading/error owners verified",
+      "same_failure_object": true,
+      "same_causal_chain": true
+    }
+  },
+  "verification": [
+    {
+      "command": "node desktop/tests/assistant_drawer.test.cjs",
+      "passed": true,
+      "result": "4 passed"
+    },
+    {
+      "command": "node desktop/tests/assistant_panel.test.cjs",
+      "passed": true,
+      "result": "8 passed"
+    },
+    {
+      "command": "node desktop/tests/assistant_controller.test.cjs",
+      "passed": true,
+      "result": "24 passed"
+    },
+    {
+      "command": "cd desktop; node node_modules/typescript/bin/tsc --noEmit --pretty false",
+      "passed": true,
+      "result": "TypeScript exit0"
+    },
+    {
+      "command": "native esbuild tests/tmp-assistant-drawer/entry.tsx --bundle --format=iife --platform=browser --loader:.png=dataurl --loader:.svg=dataurl --loader:.woff2=dataurl --define:import.meta.env={} --outfile=tests/tmp-assistant-drawer/bundle.js",
+      "passed": true,
+      "result": "Real production drawer/launcher bundle built; browser pixel verification not claimed"
+    },
+    {
+      "command": "git diff --check",
+      "passed": true,
+      "result": "No whitespace errors"
+    }
+  ],
+  "changed_files": [
+    {
+      "path": "desktop/src/components/assistant/AssistantDrawerShell.tsx",
+      "trace_to_claim_id": "RC1",
+      "summary": "Shared right-side document.body Drawer with flex body and footer slot"
+    },
+    {
+      "path": "desktop/src/components/assistant/OperatingAssistant.tsx",
+      "trace_to_claim_id": "RC1",
+      "summary": "Use drawer shell, retain closed state and remove body margin mutation"
+    },
+    {
+      "path": "desktop/src/components/assistant/AssistantLauncher.tsx",
+      "trace_to_claim_id": "RC1",
+      "summary": "Use same portal shell for loading/error states"
+    },
+    {
+      "path": "desktop/src/components/assistant/assistant.css",
+      "trace_to_claim_id": "RC1",
+      "summary": "Scope drawer colors/typography; remove fixed aside and page reservation CSS; prevent scope shrinking"
+    },
+    {
+      "path": "desktop/tests/assistant_drawer.test.cjs",
+      "trace_to_claim_id": "RC1",
+      "summary": "RED/GREEN for actual component ownership, layout props and no page mutation"
+    },
+    {
+      "path": "desktop/tests/assistant_panel.test.cjs",
+      "trace_to_claim_id": "RC1",
+      "summary": "Adapt existing launcher harness to shared shell import"
+    }
+  ],
+  "gates": {
+    "direct_evidence_accepted": true,
+    "decision_closed": true,
+    "regression_closed": true,
+    "repair_closed": true,
+    "verification_closed": true,
+    "audit_closed": true
+  },
+  "blockers": [],
+  "updated_at": "2026-11-30T05:36:11.078873+00:00"
+}
