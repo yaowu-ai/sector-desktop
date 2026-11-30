@@ -1,6 +1,8 @@
 """TikTok FYP warmup behavior."""
 import random
 
+from assistant_events import observe_fyp
+
 from core.runtime import load_comments, log_action
 from platform_config import ai_comment_config, warmup_config
 from platforms.tiktok.actions import fyp_browse
@@ -52,6 +54,7 @@ def normalize_video_capture_config(config):
     }
 
 
+@observe_fyp
 def run_tiktok_fyp(page, account, plan, conn):
     account_id = account["id"]
     platform = account.get("platform", "tiktok")

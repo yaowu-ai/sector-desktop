@@ -2,6 +2,8 @@
 import os
 import time
 
+from assistant_events import observe_session
+
 from auth_adapters import LoginState, auth_adapter_for_platform
 from browser_providers import (
     background_browser_enabled,
@@ -251,6 +253,7 @@ def ensure_tiktok_authenticated(page, account, config, conn, session=None,
         raise RuntimeError("stopped by user during auth intervention")
 
 
+@observe_session
 def run_session(account, config, conn):
     account_id = account["id"]
     platform = account.get("platform", "tiktok")
