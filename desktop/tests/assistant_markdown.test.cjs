@@ -21,6 +21,7 @@ function load(relative, overrides = {}) {
   vm.runInNewContext(code, { exports, URL, window, console, require: id => {
     if (Object.hasOwn(overrides, id)) return overrides[id]
     if (id === './AssistantMarkdown') return renderer()
+    if (id === './AssistantMessageParts') return { AssistantAnalysisTimeline: () => null, AssistantAvatar: () => null, assistantToolStepLabel: tool => tool }
     if (id === '../../services/api') return { openExternalLink: async url => { nativeCalls.push(url); if (failOpen) throw Error('fixture failure') } }
     return require(id)
   } }, { filename })

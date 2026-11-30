@@ -17,7 +17,9 @@ function load(relative, overrides = {}) {
     AbortController, AbortSignal, TextEncoder, TextDecoder, setTimeout, clearTimeout, fetch: overrides.fetch,
     window: overrides.window, CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
     require: id => overrides[id] ?? (id === '../../services/assistantScope' ? load('services/assistantScope.ts')
-      : id === './AssistantMarkdown' ? { AssistantMarkdown: () => null } : require(id)),
+      : id === './AssistantMarkdown' ? { AssistantMarkdown: () => null }
+        : id === './AssistantMessageParts' ? { AssistantAnalysisTimeline: () => null, AssistantAvatar: () => null,
+          assistantToolStepLabel: tool => tool } : require(id)),
   }, { filename });
   return exports;
 }

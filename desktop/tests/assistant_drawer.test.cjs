@@ -24,6 +24,7 @@ function panel(open) {
     '../../app/DesktopAuthContext': { useDesktopAuth: () => ({ session: { userRole: 1, userId: 'fixture' } }) },
     '../../services/assistantController': { createDefaultAssistantScope: () => ({ startTs: '2026-11-29T10:00:00', endTs: '2026-11-30T10:00:00' }) },
     '../../services/assistantNavigation': {}, './AssistantResult': { AssistantResult() {} },
+    './AssistantMessageParts': { AssistantAnalysisTimeline: () => null, AssistantAvatar: () => null, assistantToolStepLabel: tool => tool },
     './AssistantMarkdown': { AssistantMarkdown() {} },
     '../../services/assistantScope': load('../../services/assistantScope.ts'),
     './AssistantDrawerShell': { AssistantDrawerShell: shell },
