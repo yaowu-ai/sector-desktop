@@ -30,6 +30,7 @@ import { useEffect, useMemo, useState } from "react";
 import { usePlatformContext } from "../../../app/PlatformContext";
 import { useDesktopAuth } from "../../../app/DesktopAuthContext";
 import { PageHeader } from "../../../components/PageHeader";
+import { AssistantAnalyzeButton } from "../../../components/assistant/AssistantPageTools";
 import {
   getSqliteStatus,
   loadConfig,
@@ -201,6 +202,7 @@ export function StatsPage() {
         description={`汇总 ${currentPlatformDefinition.localeName} 的普通养号和目标号互动统计。`}
         extra={
           <Space>
+            <AssistantAnalyzeButton accountId={filters.accountId} timeRange={filters.timeRange} scope={filters.scope} days={filters.days} />
             <Button
               icon={<Download size={16} />}
               onClick={exportCsv}

@@ -25,6 +25,7 @@ import {
 } from "../app/routePermissions";
 import { appRoutes, routes, whatsappRoutes, whatsappViewByRoute, type AppRoute } from "../app/routes";
 import { WhatsAppWorkspace } from "../platforms/whatsapp/pages";
+import { AssistantLauncher } from "./assistant/AssistantLauncher";
 import { usePlatformContext } from "../app/PlatformContext";
 import {
   PROCESS_STARTED_EVENT,
@@ -416,6 +417,7 @@ export function AppShell({ themeMode, onThemeModeChange, whatsappWorkspaceUrl }:
             </Space>}
           </Space>
           <Space size={12}>
+            <AssistantLauncher platform={currentPlatformDefinition.id} key={desktopAuth.session?.userId} />
             {canOpenNotifications ? (
               <Tooltip title="消息通知">
                 <Badge

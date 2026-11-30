@@ -17,11 +17,14 @@
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { Dayjs } from "dayjs";
+import dayjs from "dayjs";
 import { Copy, Database, FilterX, PlayCircle, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { usePlatformContext } from "../../../app/PlatformContext";
 import { PageHeader } from "../../../components/PageHeader";
+import { AssistantAnalyzeButton, AssistantEvidenceNotice, useAssistantEvidenceNavigation } from "../../../components/assistant/AssistantPageTools";
+import type { AssistantEvidence } from "../../../services/assistantTypes";
 import {
   getSqliteStatus,
   loadConfig,
@@ -136,6 +139,8 @@ export function ExecutionRecordPage() {
   const [targetFollows, setTargetFollows] = useState<TargetFollowRecord[]>([]);
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [loading, setLoading] = useState(true);
+  const [assistantEvidence, setAssistantEvidence] = useState<AssistantEvidence | null>(null);
+  const refreshVersion = useRef(0);
 
   const actionOptions = useMemo(
     () =>
@@ -202,6 +207,7 @@ export function ExecutionRecordPage() {
   );
 
   const refresh = async (sourceFilters = filters) => {
+    const version = ++refreshVersion.current;
     setLoading(true);
     try {
       const snapshot = await loadConfig();
@@ -224,6 +230,7 @@ export function ExecutionRecordPage() {
         queryTargetEngagements(targetFilter),
         queryTargetFollows(targetFilter),
       ]);
+      if (version !== refreshVersion.current) return;
       setAccounts(
         snapshot.accounts.filter((account) => account.platform === currentPlatform),
       );
@@ -233,15 +240,23 @@ export function ExecutionRecordPage() {
       setTargetEngagements(nextTargetEngagements);
       setTargetFollows(nextTargetFollows);
     } catch (error) {
-      message.error(formatError(error));
+      if (version === refreshVersion.current) message.error(formatError(error));
     } finally {
-      setLoading(false);
+      if (version === refreshVersion.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     void refresh(DEFAULT_FILTERS);
   }, [currentPlatform]);
+
+  useAssistantEvidenceNavigation('records', ({ evidence }) => {
+    const next: FilterState = { accountId: evidence.accountId,
+      timeRange: evidence.startTs && evidence.endTs ? [dayjs(evidence.startTs), dayjs(evidence.endTs)] : null };
+    setFilters(next);
+    setAssistantEvidence(evidence);
+    void refresh(next);
+  });
 
   const updateFilter = <K extends keyof FilterState>(
     key: K,
@@ -279,6 +294,7 @@ export function ExecutionRecordPage() {
         description={`查询 ${currentPlatformDefinition.localeName} 的养号动作、目标互动和目标关注记录。`}
         extra={
           <Space>
+            <AssistantAnalyzeButton accountId={filters.accountId} timeRange={filters.timeRange} />
             <Button icon={<FilterX size={16} />} onClick={resetFilters}>
               清空筛选
             </Button>
@@ -293,6 +309,8 @@ export function ExecutionRecordPage() {
           </Space>
         }
       />
+
+      <AssistantEvidenceNotice evidence={assistantEvidence} onClose={() => setAssistantEvidence(null)} />
 
       <Row gutter={[16, 16]}>
         <Col span={24}>
