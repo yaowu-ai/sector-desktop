@@ -110,19 +110,19 @@ test('failed turns do not mutate usable history or execute side-effect tools', a
 })
 
 test('loop exhaustion is bounded and cannot spill into any execution command', async () => {
-  const h = harness(Array.from({ length: 7 }, (_, index) => ({ content: '', toolCalls: [toolCall(`call-${index}`)] })))
-  await assert.rejects(h.ask(), /上限|步骤|范围/)
-  assert.equal(h.requests.length, 6)
-  assert(h.invokes.length <= 6)
+  const h = harness(Array.from({ length: 7 }, (_, index) => ({ content: '', toolCalls: [toolCall(`call-${index}`, 'get_warmup_summary', { limit: index + 1 })] })))
+  await assert.rejects(h.ask(), /上限|步骤|范围|预算/)
+  assert.equal(h.requests.length, 3)
+  assert.equal(h.invokes.length, 3)
   assert(h.invokes.every(call => call.name === 'query_assistant'))
 })
 
-test('tool call budget refuses a batch beyond twelve calls', async () => {
+test('tool call budget refuses a batch beyond six calls', async () => {
   const replies = Array.from({ length: 4 }, (_, round) => ({ content: '',
-    toolCalls: Array.from({ length: 4 }, (_, item) => toolCall(`${round}-${item}`)) }))
+    toolCalls: Array.from({ length: 4 }, (_, item) => toolCall(`${round}-${item}`, 'get_warmup_summary', { limit: round * 4 + item + 1 })) }))
   const h = harness(replies)
-  await assert.rejects(h.ask(), /上限|步骤|范围/)
-  assert.equal(h.invokes.length, 12)
+  await assert.rejects(h.ask(), /上限|步骤|范围|预算/)
+  assert.equal(h.invokes.length, 4)
 })
 
 test('cancellation during local reads rejects promptly and never sends the stale result', async () => {
@@ -239,7 +239,7 @@ test('old-scope evidence cannot substantiate a different period or account', asy
 
 test('provider opaque call IDs allow dots and colons and reuse after completion', async () => {
   const id = 'functions.get_warmup_summary:0'
-  const h = harness([{ content: '', toolCalls: [toolCall(id)] }, { content: '', toolCalls: [toolCall(id)] },
+  const h = harness([{ content: '', toolCalls: [toolCall(id, 'get_warmup_summary', { limit: 1 })] }, { content: '', toolCalls: [toolCall(id, 'get_warmup_summary', { limit: 2 })] },
     { content: '两次查询完成。', toolCalls: [] }])
   const answer = await h.ask()
   assert.equal(answer.results.length, 2)
@@ -284,11 +284,11 @@ test('UTF8 budget prunes complete tool batches even below the character limit', 
 test('oversized active query stops without mutating previous valid history', async () => {
   const history = evidenceHistory(), before = JSON.stringify(history)
   const h = harness(Array.from({ length: 3 }, (_, index) => ({ content: '', toolCalls:
-    Array.from({ length: 4 }, (_, item) => toolCall(`${index}-${item}`)) })),
+    Array.from({ length: 4 }, (_, item) => toolCall(`${index}-${item}`, 'get_warmup_summary', { limit: index * 4 + item + 1 })) })),
   { invoke: async () => ({ ...result(), data: { text: 'x'.repeat(20000) } }) })
-  await assert.rejects(h.ask({ history }), /过大|较多|范围|上限/)
+  await assert.rejects(h.ask({ history }), /过大|较多|范围|上限|预算/)
   assert.equal(h.requests.length, 2)
-  assert.equal(h.invokes.length, 8)
+  assert.equal(h.invokes.length, 4)
   assert.equal(JSON.stringify(history), before)
 })
 
@@ -387,4 +387,21 @@ test('cached comparison evidence retains each actual range and keeps original co
   assert.equal(reply.results[1].scope.startTs, secondScope.startTs)
   assert(reply.results[1].coverage.warnings.includes('部分日志已清理'))
   assert(reply.results.every(value => value.coverage.warnings.includes('引用上轮查询结果，未重新查询')))
+})
+
+
+test('identical normalized queries with different IDs and property order are not read twice', async () => {
+  const h = harness([{ content: '', toolCalls: [toolCall('one', 'list_execution_records', { dataset: 'actions', recordStatus: 'error' })] },
+    { content: '', toolCalls: [toolCall('two', 'list_execution_records', { recordStatus: 'error', dataset: 'actions' })] }])
+  await assert.rejects(h.ask(), /重复查询/)
+  assert.equal(h.requests.length, 2)
+  assert.equal(h.invokes.length, 1)
+})
+
+test('new evidence tools pass raw error filters and continuation without treating them as run status', async () => {
+  const args = { dataset: 'actions', recordStatus: 'error', groupBy: 'detail', cursor: '{"snapshot":500,"position":30}', limit: 20 }
+  const h = harness([{ content: '', toolCalls: [toolCall('errors', 'summarize_execution_records', args)] }, { content: '完整统计100条错误。', toolCalls: [] }])
+  await h.ask()
+  assert.equal(h.invokes[0].payload.request.args.recordStatus, 'error')
+  assert.equal(h.invokes[0].payload.request.args.cursor, args.cursor)
 })

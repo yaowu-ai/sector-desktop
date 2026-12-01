@@ -32,7 +32,10 @@ function SummaryMetrics({ data }: { data: Summary }) {
 export function AssistantResult({ results, onEvidence }: ResultProps) {
   if (!results.length) return null
   const summaries = results.filter(result => result.tool === 'get_warmup_summary')
-  const warnings = [...new Set(results.flatMap(result => result.coverage?.warnings ?? []))]
+  const warnings = [...new Set(results.flatMap(result => [
+    ...(result.coverage?.warnings ?? []),
+    ...(result.data.hasMore ? ['明细或分组仍有下一页；完整统计分母以本地聚合结果为准，当前页不是全部明细。'] : []),
+  ]))]
   return <div className="assistant-result">
     {summaries.map((result, index) => <section key={index} className="assistant-result-section" aria-label="记录统计">
       <p className="assistant-meta">{formatAssistantScope(result.scope)}</p>

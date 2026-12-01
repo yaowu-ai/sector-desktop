@@ -16,7 +16,7 @@ export function AssistantDrawerShell({ open, onClose, expanded, onExpandedChange
   return <Drawer rootClassName="operating-assistant-drawer" placement="right" open={open} onClose={onClose}
     getContainer={() => document.body} width={expanded ? 'min(920px, calc(100vw - 32px))' : 'min(520px, 100vw)'}
     mask={false} push={false} closable={false} destroyOnHidden={false}
-    title={<div className="assistant-heading"><strong>运营助手</strong><span className="assistant-meta">普通养号 · 查询与分析</span></div>}
+    title={<div className="assistant-heading"><strong>运营助手</strong><span className="assistant-meta">执行记录与日志 · 查询与分析</span></div>}
     extra={<Space size={4}>
       {onExpandedChange && <Button type="text" aria-label={expanded ? '收起展开' : '展开助手'}
         icon={expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />} onClick={onExpandedChange} />}

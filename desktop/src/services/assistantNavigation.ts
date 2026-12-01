@@ -6,7 +6,7 @@ export interface AssistantNavigation { page: 'records' | 'sessions'; evidence: A
 const pending = new Map<string, AssistantNavigation>()
 
 export function openAssistantEvidence(evidence: AssistantEvidence) {
-  if (!evidence.id || !['log', 'record', 'run'].includes(evidence.kind)) throw new Error('无效证据')
+  if (!evidence.id || !['log', 'record', 'run', 'execution'].includes(evidence.kind)) throw new Error('无效证据')
   if (evidence.file && !/^sessions(?:\.[\d-]+)?\.log$/.test(evidence.file)) throw new Error('无效日志来源')
   const page = evidence.kind === 'log' ? 'sessions' : 'records'
   const target: AssistantNavigation = { page, evidence }

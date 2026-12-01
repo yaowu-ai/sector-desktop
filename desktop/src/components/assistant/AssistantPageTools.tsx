@@ -34,7 +34,7 @@ export function AssistantAnalyzeButton(props: AnalyzeProps) {
     if (selected.invalid) return
     window.dispatchEvent(new CustomEvent(ASSISTANT_OPEN_EVENT, { detail: {
       scope: selected.scope,
-      question: '请分析当前时间和账号范围内的普通养号任务，说明执行情况和需要关注的问题。',
+      question: '请分析当前时间和账号范围内的执行记录与 Session 日志，说明执行情况和需要关注的问题。',
     } }))
   }
   return <Tooltip title={invalid ? '请检查页面时间条件，结束时间应晚于开始时间' : '带入页面当前条件；未指定时间时查询全部可用历史'}>

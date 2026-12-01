@@ -7,7 +7,8 @@ const TOOL_LABELS: Record<AssistantToolName, string> = {
   get_warmup_summary: '读取普通养号统计',
   list_warmup_runs: '读取普通养号执行记录',
   get_run_details: '读取执行阶段详情',
-  search_execution_logs: '检索相关执行日志',
+  list_execution_records: '读取执行记录明细', summarize_execution_records: '统计完整查询范围',
+  get_execution_record: '读取单条执行详情', get_execution_log_details: '读取单条日志详情', search_execution_logs: '检索相关执行日志',
 }
 
 export function assistantToolStepLabel(tool: AssistantToolName) {

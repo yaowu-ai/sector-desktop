@@ -139,6 +139,7 @@ export function ExecutionRecordPage() {
   const [targetFollows, setTargetFollows] = useState<TargetFollowRecord[]>([]);
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState("action-log");
   const [assistantEvidence, setAssistantEvidence] = useState<AssistantEvidence | null>(null);
   const refreshVersion = useRef(0);
 
@@ -254,6 +255,7 @@ export function ExecutionRecordPage() {
     const next: FilterState = { accountId: evidence.accountId,
       timeRange: evidence.startTs && evidence.endTs ? [dayjs(evidence.startTs), dayjs(evidence.endTs)] : null };
     setFilters(next);
+    setActiveTab(({ actions: 'action-log', videos: 'fyp-video-views', target_engagements: 'target-engagements', target_follows: 'target-follows' } as Record<string, string>)[evidence.dataset ?? 'actions'] ?? 'action-log');
     setAssistantEvidence(evidence);
     void refresh(next);
   });
@@ -430,6 +432,8 @@ export function ExecutionRecordPage() {
         <Col span={24}>
           <Card>
             <Tabs
+              activeKey={activeTab}
+              onChange={setActiveTab}
               items={[
                 {
                   key: "action-log",

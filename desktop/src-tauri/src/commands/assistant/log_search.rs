@@ -1,9 +1,19 @@
 use super::*;
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 
 const MAX_SCAN: u64 = 8 * 1024 * 1024;
-const MAX_FILE_SCAN: u64 = 2 * 1024 * 1024;
+#[derive(Serialize, Deserialize)]
+struct Cursor {
+    identity: String,
+    offset: u64,
+    end: u64,
+    scope: String,
+}
+
+fn scope(args: &Args) -> String {
+    json!([args.start_ts, args.end_ts, args.account_id, args.keyword]).to_string()
+}
 
 fn valid_name(name: &str) -> bool {
     if name == "sessions.log" {
@@ -31,11 +41,7 @@ fn files(sources: &Sources, coverage: &mut Coverage) -> Vec<PathBuf> {
         return vec![];
     };
     let mut paths = Vec::new();
-    for (index, entry) in entries.flatten().take(2001).enumerate() {
-        if index == 2000 {
-            coverage.truncate("日志目录条目超过检索上限，文件列表可能不完整。");
-            break;
-        }
+    for entry in entries.flatten() {
         if !entry
             .file_type()
             .is_ok_and(|kind| kind.is_file() && !kind.is_symlink())
@@ -49,10 +55,6 @@ fn files(sources: &Sources, coverage: &mut Coverage) -> Vec<PathBuf> {
     paths.sort_by_key(|path| {
         std::cmp::Reverse(path.metadata().ok().and_then(|m| m.modified().ok()))
     });
-    if paths.len() > 24 {
-        coverage.truncate("日志文件数量超过检索上限，部分文件未读取。");
-        paths.truncate(24);
-    }
     if paths.is_empty() {
         coverage.warn("当前没有可读取的执行日志；不能据此判断任务没有执行。");
     }
@@ -108,164 +110,181 @@ pub(super) fn search(
     args: &Args,
     coverage: &mut Coverage,
 ) -> Result<(Value, Vec<Evidence>), String> {
-    let mut scope = args.clone();
-    if args.run_id.is_some() {
-        let runs = journal::load_runs(sources, args, coverage)?;
-        let Some(run) = runs.first() else {
-            coverage.warn("运行记录不可用，无法按运行关联日志。");
-            return Ok((json!({"logs":[]}), vec![]));
-        };
-        scope.account_id = Some(run.account_id.clone());
-        coverage.warn("日志未含运行标识，本次日志与运行仅按账号及查询时间范围关联。");
+    let mut cursor = args
+        .cursor
+        .as_ref()
+        .map(|s| serde_json::from_str::<Cursor>(s).map_err(|_| "日志分页标识不合法"))
+        .transpose()?;
+    if cursor.as_ref().is_some_and(|c| c.scope != scope(args)) {
+        return Err("日志分页与查询范围不匹配".into());
     }
-    let started = Instant::now();
-    let mut remaining = MAX_SCAN;
+    let paths = files(sources, coverage);
     let mut results = Vec::new();
-    let mut references = Vec::new();
-    let limit = args.limit.unwrap_or(20).min(MAX_RESULTS);
-    for path in files(sources, coverage) {
-        if remaining == 0 || started.elapsed() > Duration::from_millis(600) {
-            coverage.truncate("日志检索达到读取或时间上限，结果可能不完整。");
-            break;
-        }
-        let Ok(mut file) = File::open(&path) else {
-            coverage.warn("部分日志正在轮转或暂不可读。");
-            continue;
-        };
-        let Ok(identity) = generation(&file) else {
-            coverage.warn("部分日志无法读取来源标识。");
-            continue;
-        };
-        let length = file.metadata().map_err(|e| e.to_string())?.len();
-        let start = length.saturating_sub(remaining.min(MAX_FILE_SCAN));
-        if start > 0 {
-            coverage.truncate("较大日志仅检索有界尾段，早期记录未全部读取。");
-        }
-        file.seek(SeekFrom::Start(start))
-            .map_err(|e| e.to_string())?;
-        let mut bytes = Vec::new();
-        file.take(remaining.min(MAX_FILE_SCAN))
-            .read_to_end(&mut bytes)
-            .map_err(|e| e.to_string())?;
-        remaining = remaining.saturating_sub(bytes.len() as u64);
-        let mut offset = start;
-        for (index, line) in bytes.split_inclusive(|byte| *byte == b'\n').enumerate() {
-            let line_offset = offset;
-            offset += line.len() as u64;
-            if start > 0 && index == 0 {
+    let mut evidence = Vec::new();
+    let mut scanned = 0_u64;
+    let started = Instant::now();
+    let mut resume = cursor.is_none();
+    for path in paths {
+        let file = File::open(&path).map_err(|e| format!("日志无法读取：{e}"))?;
+        let identity = generation(&file).map_err(|e| e.to_string())?;
+        if !resume {
+            if cursor.as_ref().is_none_or(|c| c.identity != identity) {
                 continue;
             }
-            if started.elapsed() > Duration::from_millis(600) {
-                coverage.truncate("日志检索达到时间上限。");
+            resume = true;
+        }
+        let length = file.metadata().map_err(|e| e.to_string())?.len();
+        let state = cursor
+            .take()
+            .filter(|c| c.identity == identity)
+            .unwrap_or(Cursor {
+                identity: identity.clone(),
+                offset: 0,
+                end: length,
+                scope: scope(args),
+            });
+        if length < state.end || state.offset > state.end {
+            return Err("日志已清空或改变，请重新查询".into());
+        }
+        let mut state = state;
+        let mut reader = BufReader::new(file);
+        reader
+            .seek(SeekFrom::Start(state.offset))
+            .map_err(|e| e.to_string())?;
+        while state.offset < state.end {
+            if results.len() >= args.limit.unwrap_or(20).min(100)
+                || scanned >= MAX_SCAN
+                || started.elapsed() > Duration::from_secs(2)
+                || serde_json::to_vec(&(&results, &evidence)).unwrap().len() > 18_000
+            {
+                let next = serde_json::to_string(&state).unwrap();
+                return Ok((
+                    json!({"logs":results,"hasMore":true,"nextCursor":next,"complete":false}),
+                    evidence,
+                ));
+            }
+            let mut bytes = Vec::new();
+            let read = reader
+                .by_ref()
+                .take(state.end - state.offset)
+                .read_until(b'\n', &mut bytes)
+                .map_err(|e| e.to_string())?;
+            if read == 0 {
                 break;
             }
-            if line.len() > 4096 {
-                coverage.truncate("过长日志行未纳入检索。");
+            let offset = state.offset;
+            state.offset += read as u64;
+            scanned += read as u64;
+            let text = String::from_utf8_lossy(&bytes);
+            if !matches(&text, args) {
                 continue;
             }
-            let text = String::from_utf8_lossy(line);
-            if !matches(&text, &scope) {
-                continue;
-            }
-            if results.len() >= limit {
-                coverage.truncate("日志匹配结果超过返回条数，请缩小范围或指定关键词。");
-                return Ok((json!({"logs":results}), references));
-            }
-            let id = format!("log:{identity}:{line_offset}");
-            let content = clip(&crate::security::redact_text(text.trim_end(), &[]), 300);
-            results.push(
-                json!({"id":id,"content":content,"timestamp":text.get(..19).unwrap_or_default()}),
-            );
+            let id = format!("log:{identity}:{offset}");
             let mut reference = base_evidence(
                 "log",
-                id,
-                format!("{} 执行日志", text.get(..19).unwrap_or_default()),
+                id.clone(),
+                format!("{} Session日志", text.get(..19).unwrap_or_default()),
                 args,
             );
-            reference.file = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned());
-            reference.offset = Some(line_offset);
+            reference.file = path.file_name().map(|s| s.to_string_lossy().into_owned());
+            reference.offset = Some(offset);
             reference.generation = Some(identity.clone());
-            reference.account_id = scope.account_id.clone();
-            reference.run_id = scope.run_id.clone();
-            references.push(reference);
+            let content = crate::security::redact_text(text.trim_end(), &[]);
+            results.push(json!({"id":id,"content":clip(&content,800),"needsDetail":content.len()>800,
+                "detailCursor":serde_json::to_string(&reference).unwrap(),"timestamp":text.get(..19).unwrap_or_default()}));
+            evidence.push(reference);
         }
     }
-    coverage.warn("日志有保留期限和容量限制；未匹配不代表没有发生，日志内容只作为观察证据。");
-    Ok((json!({"logs":results}), references))
+    if !resume {
+        return Err("日志已轮转清理，无法继续原查询，请重新查询".into());
+    }
+    Ok((
+        json!({"logs":results,"hasMore":false,"nextCursor":null,"complete":true}),
+        evidence,
+    ))
 }
 
-pub(super) fn read(sources: &Sources, evidence: &Evidence) -> Result<EvidenceContent, String> {
-    let file_name = evidence.file.as_deref().ok_or("缺少日志来源")?;
-    if !valid_name(file_name) {
+fn full_line(sources: &Sources, evidence: &Evidence) -> Result<Option<String>, String> {
+    let name = evidence.file.as_deref().ok_or("缺少日志来源")?;
+    if !valid_name(name) {
         return Err("日志来源不合法".into());
     }
-    let expected = evidence
-        .generation
-        .as_deref()
-        .filter(|s| s.len() <= 100)
-        .ok_or("缺少日志来源标识")?;
-    let offset = evidence.offset.ok_or("缺少日志定位")?;
-    if evidence.id != format!("log:{expected}:{offset}") {
+    let identity = evidence.generation.as_deref().ok_or("缺少日志来源标识")?;
+    let offset = evidence.offset.ok_or("缺少日志位置")?;
+    if evidence.id != format!("log:{identity}:{offset}") {
         return Err("日志证据标识不匹配".into());
     }
-    let mut coverage = Coverage::default();
-    for path in files(sources, &mut coverage) {
-        let Ok(mut file) = File::open(path) else {
-            continue;
-        };
-        if generation(&file).ok().as_deref() != Some(expected) {
+    for path in files(sources, &mut Coverage::default()) {
+        let file = File::open(path).map_err(|e| e.to_string())?;
+        if generation(&file).ok().as_deref() != Some(identity) {
             continue;
         }
-        if offset >= file.metadata().map_err(|e| e.to_string())?.len() {
-            return Ok(missing());
-        }
+        let mut reader = BufReader::new(file);
         if offset > 0 {
-            file.seek(SeekFrom::Start(offset - 1))
+            reader
+                .seek(SeekFrom::Start(offset - 1))
                 .map_err(|e| e.to_string())?;
             let mut previous = [0];
-            file.read_exact(&mut previous).map_err(|e| e.to_string())?;
+            if reader.read_exact(&mut previous).is_err() {
+                return Ok(None);
+            }
             if previous[0] != b'\n' {
                 return Err("日志定位不是行起点".into());
             }
-        } else {
-            file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
         }
         let mut bytes = Vec::new();
-        file.take(4096)
-            .read_to_end(&mut bytes)
+        reader
+            .read_until(b'\n', &mut bytes)
             .map_err(|e| e.to_string())?;
-        let line = bytes
-            .split(|byte| *byte == b'\n')
-            .next()
-            .unwrap_or_default();
-        let line = String::from_utf8_lossy(line);
+        let text = String::from_utf8_lossy(&bytes);
         let args = Args {
             start_ts: evidence.start_ts.clone(),
             end_ts: evidence.end_ts.clone(),
             account_id: evidence.account_id.clone(),
-            run_id: None,
-            keyword: None,
-            status: None,
-            limit: None,
+            ..Args::default()
         };
-        if !matches(&line, &args) {
-            return Ok(missing());
+        if !matches(&text, &args) {
+            return Ok(None);
         }
-        return Ok(EvidenceContent {
-            content: crate::security::redact_text(&line, &[]),
-            available: true,
-            warning: None,
-        });
+        return Ok(Some(crate::security::redact_text(text.trim_end(), &[])));
     }
-    Ok(missing())
+    Ok(None)
 }
 
-fn missing() -> EvidenceContent {
-    EvidenceContent {
-        content: String::new(),
-        available: false,
-        warning: Some("该日志已轮转清理、被清空或不再位于原引用范围。".into()),
+pub(super) fn details(sources: &Sources, args: &Args) -> Result<(Value, Vec<Evidence>), String> {
+    let evidence: Evidence =
+        serde_json::from_str(args.cursor.as_deref().ok_or("请提供日志detailCursor")?)
+            .map_err(|_| "日志明细标识不合法")?;
+    if evidence.kind != "log"
+        || evidence.start_ts != args.start_ts
+        || evidence.end_ts != args.end_ts
+        || evidence.account_id != args.account_id
+    {
+        return Err("日志明细与查询范围不匹配".into());
     }
+    match full_line(sources, &evidence)? {
+        Some(content) => Ok((
+            super::execution::chunk(&content, args.content_offset.unwrap_or(0))?,
+            vec![evidence],
+        )),
+        None => Ok((
+            json!({"available":false,"complete":false,"warning":"日志已清理或改变"}),
+            vec![],
+        )),
+    }
+}
+
+pub(super) fn read(sources: &Sources, evidence: &Evidence) -> Result<EvidenceContent, String> {
+    Ok(match full_line(sources, evidence)? {
+        Some(content) => EvidenceContent {
+            content,
+            available: true,
+            warning: None,
+        },
+        None => EvidenceContent {
+            content: String::new(),
+            available: false,
+            warning: Some("该日志已轮转清理、被清空或不再位于原引用范围。".into()),
+        },
+    })
 }
