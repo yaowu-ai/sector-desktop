@@ -5,15 +5,16 @@ import { useDesktopAuth } from '../../app/DesktopAuthContext'
 import { askAssistant, createDefaultAssistantScope } from '../../services/assistantController'
 import { openAssistantEvidence } from '../../services/assistantNavigation'
 import { formatAssistantScope } from '../../services/assistantScope'
-import type { AssistantEvidence, AssistantMessage, AssistantScope, AssistantToolName, AssistantToolResult } from '../../services/assistantTypes'
+import type { AssistantEvidence, AssistantMessage, AssistantScope } from '../../services/assistantTypes'
+import { appendAssistantDelta, beginAssistantTool, completeAssistantTool, createAssistantEntry, finishAssistantEntry, startAssistantAnswer } from '../../services/assistantPresentation'
+import type { AssistantEntryState } from '../../services/assistantPresentation'
 import { AssistantResult } from './AssistantResult'
 import { AssistantDrawerShell } from './AssistantDrawerShell'
 import { AssistantMarkdown } from './AssistantMarkdown'
-import { AssistantAnalysisTimeline, AssistantAvatar, assistantToolStepLabel } from './AssistantMessageParts'
-import type { AssistantStep } from './AssistantMessageParts'
+import { AssistantAnalysisTimeline, AssistantAvatar } from './AssistantMessageParts'
 import type { AssistantSeed } from './AssistantLauncher'
 
-interface Entry { id: number; question: string; scope: AssistantScope; answer?: string; error?: string; results: AssistantToolResult[]; steps: AssistantStep[]; running: boolean }
+type Entry = AssistantEntryState
 const PROMPTS = ['普通养号任务的整体执行情况怎么样？', '哪些账号的普通养号需要关注？', '最近一天的普通养号任务怎么样？']
 
 export default function OperatingAssistant({ open, seed, onClose }: { open: boolean; seed?: AssistantSeed; onClose: () => void }) {
@@ -28,32 +29,34 @@ export default function OperatingAssistant({ open, seed, onClose }: { open: bool
   const active = useRef<AbortController | null>(null)
   const sequence = useRef(0)
   const bottom = useRef<HTMLDivElement>(null)
+  const chat = useRef<HTMLDivElement>(null)
+  const followOutput = useRef(true)
   useEffect(() => { if (seed) { setScope(seed.scope); setQuestion(seed.question) } }, [seed])
   useEffect(() => { if (!open) active.current?.abort(); return () => { active.current?.abort() } }, [open])
-  useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }) }, [entries, progress])
-  const send = useCallback(async (text = question, requestedScope = scope) => {
+  useEffect(() => { if (followOutput.current) bottom.current?.scrollIntoView({ block: 'nearest' }) }, [entries, progress])
+  const send = useCallback(async (text = question, requestedScope = scope, retryId?: number) => {
     if (busy || active.current || !text.trim() || !auth.session || auth.session.userRole !== 1) return
     const controller = new AbortController(); active.current = controller
-    const id = ++sequence.current
+    const id = retryId ?? ++sequence.current
     const update = (value: Partial<Entry>) => setEntries(current => current.map(entry => entry.id === id ? { ...entry, ...value } : entry))
     const updateStep = (step: (entry: Entry) => Entry) => setEntries(current => current.map(entry => entry.id === id ? step(entry) : entry))
-    setEntries(current => [...current, { id, question: text.trim(), scope: { ...requestedScope }, results: [], steps: [], running: true }])
+    const entry = createAssistantEntry(id, text.trim(), requestedScope)
+    followOutput.current = true
+    setEntries(current => retryId === undefined ? [...current, entry] : current.map(value => value.id === retryId ? entry : value))
     setQuestion(''); setBusy(true); setProgress('正在理解问题…')
     try {
       const response = await askAssistant({ session: auth.session, apiBaseUrl: auth.apiBaseUrl, question: text.trim(), scope: requestedScope,
-        history, signal: controller.signal, onProgress: progressText => {
-          setProgress(progressText)
-          updateStep(entry => appendRunningStep(entry, progressText))
-        }, onToolResult: result => {
+        history, signal: controller.signal, onProgress: progressText => { if (!controller.signal.aborted) setProgress(progressText) },
+        onToolStart: call => { if (!controller.signal.aborted) updateStep(entry => beginAssistantTool(entry, call)) }, onToolResult: result => {
           if (controller.signal.aborted) return
-          updateStep(entry => appendCompletedToolStep(entry, result.tool, result.coverage.warnings[0]))
-          setEntries(current => current.map(entry => entry.id === id ? { ...entry, results: [...entry.results, result] } : entry))
-        } })
-      if (!controller.signal.aborted) { update({ answer: response.answer, results: response.results, running: false }); updateStep(completeSteps); setHistory(response.history) }
+          updateStep(entry => completeAssistantTool(entry, result))
+        }, onAnswerStart: () => {
+          if (!controller.signal.aborted) { updateStep(startAssistantAnswer); setProgress('正在生成回答…') }
+        }, onAnswerDelta: delta => { if (!controller.signal.aborted) updateStep(entry => appendAssistantDelta(entry, delta)) } })
+      if (!controller.signal.aborted) { update({ answer: response.answer, results: response.results }); updateStep(entry => finishAssistantEntry(entry, 'completed')); setHistory(response.history) }
     } catch (error) {
       const stopped = controller.signal.aborted
-      update({ error: stopped ? '本次问答已停止。' : error instanceof Error ? error.message : String(error), running: false })
-      updateStep(entry => finishSteps(entry, stopped ? 'stopped' : 'failed'))
+      updateStep(entry => finishAssistantEntry(entry, stopped ? 'stopped' : 'failed', stopped ? '本次问答已停止，已返回内容尚未完整。' : error instanceof Error ? error.message : String(error)))
     }
     finally { if (active.current === controller) { active.current = null; setBusy(false); setProgress('') } }
   }, [auth.session, auth.apiBaseUrl, busy, question, scope, history])
@@ -65,10 +68,13 @@ export default function OperatingAssistant({ open, seed, onClose }: { open: bool
   </footer>
   return <AssistantDrawerShell open={open} onClose={onClose} expanded={expanded} onExpandedChange={() => setExpanded(!expanded)} footer={composer}>
     <AssistantDataScope scope={scope} onClear={() => setScope(createDefaultAssistantScope())} disabled={busy} />
-    <div className="assistant-chat" aria-live="polite">
+    <div className="assistant-chat" ref={chat} aria-live="polite" onScroll={() => {
+      const node = chat.current
+      if (node) followOutput.current = node.scrollHeight - node.scrollTop - node.clientHeight < 72
+    }}>
       {!entries.length && <div className="assistant-welcome"><h3>从执行记录中找到答案</h3><p>查看普通养号的执行情况、异常和变化。回答会附上查询范围和可追溯的依据。</p>
         {PROMPTS.map(text => <button type="button" key={text} onClick={() => void send(text)}>{text}<span>↗</span></button>)}</div>}
-      {entries.map(entry => <AssistantEntry key={entry.id} entry={entry} onFollowUp={text => void send(text, entry.scope)} disabled={busy} />)}
+      {entries.map(entry => <AssistantEntry key={entry.id} entry={entry} onFollowUp={text => void send(text, entry.scope)} onRetry={() => void send(entry.question, entry.scope, entry.id)} disabled={busy} />)}
       {busy && <div className="assistant-progress" role="status"><span className="assistant-progress-dot" />{progress}</div>}
       <div ref={bottom} />
     </div>
@@ -85,7 +91,7 @@ export function AssistantDataScope({ scope, onClear, disabled }: { scope: Assist
   </section>
 }
 
-function AssistantEntry({ entry, onFollowUp, disabled }: { entry: Entry; onFollowUp: (text: string) => void; disabled: boolean }) {
+export function AssistantEntry({ entry, onFollowUp, onRetry, disabled }: { entry: Entry; onFollowUp: (text: string) => void; onRetry?: () => void; disabled: boolean }) {
   const scopes = [...new Set(entry.results.map(result => formatAssistantScope(result.scope)))]
   const hasPeriod = entry.results.some(result => result.scope.startTs && result.scope.endTs)
   return <article className="assistant-entry"><div className="assistant-user-message"><AssistantAvatar kind="user" /><div className="assistant-message-column">
@@ -93,29 +99,15 @@ function AssistantEntry({ entry, onFollowUp, disabled }: { entry: Entry; onFollo
     <p className="assistant-meta">{scopes.length ? `本次依据范围：${scopes.join('；')}` : `数据范围：${formatAssistantScope(entry.scope)}`}</p>
   </div></div>
     <div className="assistant-agent-message"><AssistantAvatar kind="assistant" /><div className="assistant-message-column"><div className="assistant-message-label">运营助手</div>
-      <AssistantAnalysisTimeline steps={entry.steps} running={entry.running} />
+      <AssistantAnalysisTimeline steps={entry.steps ?? []} running={entry.phase === 'analyzing'} phase={entry.phase} elapsedMs={entry.endedAt && entry.startedAt ? entry.endedAt - entry.startedAt : undefined} />
       {entry.answer && <AssistantMarkdown content={entry.answer} />}
-      {entry.error && <Alert type="warning" showIcon message={entry.error} action={<Button size="small" disabled={disabled} onClick={() => onFollowUp(entry.question)}>重试</Button>} />}
-      <AssistantResult results={entry.results} onEvidence={viewEvidence} />
-      {entry.answer && <div className="assistant-followups"><Button size="small" disabled={disabled} onClick={() => onFollowUp('请进一步说明上面异常或失败的原因，并附上证据。')}>继续分析异常</Button>
+      {entry.phase === 'answering' && <span className="assistant-writing" role="status">正在输出回答…</span>}
+      {entry.error && <Alert type="warning" showIcon message={entry.error} action={<Button size="small" disabled={disabled} onClick={onRetry ?? (() => onFollowUp(entry.question))}>重试</Button>} />}
+      {entry.phase !== 'analyzing' && entry.phase !== 'answering' && <AssistantResult results={entry.results} onEvidence={viewEvidence} />}
+      {entry.answer && (!entry.phase || entry.phase === 'completed') && <div className="assistant-followups"><Button size="small" disabled={disabled} onClick={() => onFollowUp('请进一步说明上面异常或失败的原因，并附上证据。')}>继续分析异常</Button>
         {hasPeriod && <Button size="small" disabled={disabled} onClick={() => onFollowUp('请将上面的时间范围与前一个等长时间范围比较，并说明数据缺口。')}>与前一时段比较</Button>}</div>}
     </div></div>
   </article>
 }
 
 function viewEvidence(evidence: AssistantEvidence) { openAssistantEvidence(evidence) }
-
-function appendRunningStep(entry: Entry, label: string): Entry {
-  const active = entry.steps[entry.steps.length - 1]
-  if (active?.status === 'running' && active.label === label) return entry
-  return { ...entry, steps: [...completeSteps(entry).steps, { id: `${entry.id}-step-${entry.steps.length + 1}`, label, status: 'running' }] }
-}
-
-function appendCompletedToolStep(entry: Entry, tool: AssistantToolName, detail?: string): Entry {
-  const next = completeSteps(entry)
-  return { ...next, steps: [...next.steps, { id: `${entry.id}-step-${next.steps.length + 1}`, label: assistantToolStepLabel(tool), status: 'completed', detail }] }
-}
-
-function completeSteps(entry: Entry): Entry { return { ...entry, steps: entry.steps.map(step => step.status === 'running' ? { ...step, status: 'completed' as const } : step) } }
-
-function finishSteps(entry: Entry, status: 'failed' | 'stopped'): Entry { return { ...entry, steps: entry.steps.map(step => step.status === 'running' ? { ...step, status } : step) } }

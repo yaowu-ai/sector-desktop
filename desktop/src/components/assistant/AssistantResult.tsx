@@ -1,5 +1,6 @@
 import type { AssistantEvidence, AssistantToolResult } from '../../services/assistantTypes'
 import { formatAssistantScope } from '../../services/assistantScope'
+import { AssistantEvidenceSources } from './AssistantEvidenceSources'
 
 interface ResultProps { results: AssistantToolResult[]; onEvidence: (evidence: AssistantEvidence) => void }
 interface Summary extends Record<string, unknown> {
@@ -32,7 +33,6 @@ export function AssistantResult({ results, onEvidence }: ResultProps) {
   if (!results.length) return null
   const summaries = results.filter(result => result.tool === 'get_warmup_summary')
   const warnings = [...new Set(results.flatMap(result => result.coverage?.warnings ?? []))]
-  const evidence = [...new Map(results.flatMap(result => result.evidence ?? []).map(item => [item.id, item])).values()]
   return <div className="assistant-result">
     {summaries.map((result, index) => <section key={index} className="assistant-result-section" aria-label="记录统计">
       <p className="assistant-meta">{formatAssistantScope(result.scope)}</p>
@@ -43,8 +43,6 @@ export function AssistantResult({ results, onEvidence }: ResultProps) {
       <strong>{results.some(result => result.coverage?.truncated) ? '证据不完整' : '数据口径与覆盖'}</strong>
       {warnings.map(warning => <p key={warning}>{warning}</p>)}
     </div>}
-    {evidence.length > 0 && <section className="assistant-sources" aria-label="查询证据"><strong>查看依据</strong>
-      {evidence.map(item => <EvidenceButton key={item.id} evidence={item} onEvidence={onEvidence} />)}
-    </section>}
+    <AssistantEvidenceSources results={results} onEvidence={onEvidence} />
   </div>
 }

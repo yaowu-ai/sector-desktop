@@ -66,6 +66,11 @@ export interface AssistantTurnParams {
   context: AssistantContext
   messages: AssistantMessage[]
   signal?: AbortSignal
+  analysisOnly?: boolean
+}
+
+export interface AssistantAnswerParams extends AssistantTurnParams {
+  onDelta?: (delta: string) => void
 }
 
 export interface AskAssistantParams {
@@ -77,6 +82,9 @@ export interface AskAssistantParams {
   signal?: AbortSignal
   onProgress?: (text: string) => void
   onToolResult?: (result: AssistantToolResult) => void
+  onToolStart?: (call: AssistantToolCall) => void
+  onAnswerStart?: () => void
+  onAnswerDelta?: (delta: string) => void
 }
 
 export interface AssistantAnswer {

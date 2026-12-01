@@ -18,6 +18,8 @@ function load(relative, overrides = {}) {
     window: overrides.window, CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
     require: id => overrides[id] ?? (id === '../../services/assistantScope' ? load('services/assistantScope.ts')
       : id === './AssistantMarkdown' ? { AssistantMarkdown: () => null }
+        : id === '../../services/assistantPresentation' ? load('services/assistantPresentation.ts')
+        : id === './AssistantEvidenceSources' ? load('components/assistant/AssistantEvidenceSources.tsx')
         : id === './AssistantMessageParts' ? { AssistantAnalysisTimeline: () => null, AssistantAvatar: () => null,
           assistantToolStepLabel: tool => tool } : require(id)),
   }, { filename });
@@ -33,7 +35,7 @@ test('real result component renders tool-owned numbers, coverage warning and evi
     evidence: [{ id: 'run:abc', kind: 'run', label: '账号A执行', runId: 'abc' }] };
   const html = renderToStaticMarkup(React.createElement(AssistantResult, { results: [result], onEvidence() {} }));
   assert.match(html, /17/); assert.match(html, /普通养号已完成/);
-  assert.match(html, /历史任务关联信息缺失/); assert.match(html, /账号A执行/);
+  assert.match(html, /历史任务关联信息缺失/); assert.match(html, /查看依据/); assert.doesNotMatch(html, /账号A执行/);
   assert.match(html, /证据不完整/); assert.doesNotMatch(html, /任务全部成功/);
 });
 
@@ -179,4 +181,29 @@ test('desktop real HTTP serializer and tool loop satisfy the server real DTO on 
   assert.equal(requests.length, 2); assert.match(answer.answer, /执行记录/);
   assert.equal(requests[1].messages.at(-1).toolCallId, 'functions.get_warmup_summary:0');
   }
+});
+
+test('real client staged requests satisfy both server DTOs and render data before the final done event', async () => {
+  const dto = load('../../../h-sector/shared/types/api/desktop-assistant.dto.ts', { zod: require('../../../h-sector/node_modules/zod') });
+  const types = load('services/assistantTypes.ts'), order = []; let planner = 0, stream;
+  const api = load('services/assistantApi.ts', { './desktopApi': { getDeviceFingerprint: () => 'fixture-device' }, './assistantTypes': types,
+    fetch: async (url, options) => {
+      const body = JSON.parse(options.body);
+      if (url.endsWith('/answer')) {
+        dto.DesktopAssistantAnswerRequestSchema.parse(body); assert.equal(body.analysisOnly, undefined);
+        return new Response(new ReadableStream({ start(controller) { stream = controller; controller.enqueue(new TextEncoder().encode('data: {"type":"delta","delta":"首段已到达"}\n\n')); } }), { headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      dto.DesktopAssistantTurnRequestSchema.parse(body); assert.equal(body.analysisOnly, true); planner++;
+      const data = planner === 1 ? { content: '', toolCalls: [{ id: 'query:1', name: 'get_warmup_summary', arguments: {} }] } : { content: '分析已完成', toolCalls: [] };
+      return new Response(JSON.stringify({ success: true, data }));
+    } });
+  const controller = load('services/assistantController.ts', { './assistantApi': api, './assistantTypes': types,
+    '@tauri-apps/api/core': { invoke: async () => { order.push('tool'); return { tool: 'get_warmup_summary', scope: {}, generatedAt: '', data: {}, evidence: [], coverage: { truncated: false, warnings: [] } }; } } });
+  let complete = false;
+  const pending = controller.askAssistant({ session: { userRole: 1, accessToken: 'fixture' }, apiBaseUrl: 'https://fixture.example/api/desktop',
+    scope: {}, question: '整体怎么样？', onAnswerStart: () => order.push('ready'), onAnswerDelta: delta => { order.push(delta); } }).then(answer => { complete = true; return answer; });
+  await new Promise(setImmediate); await new Promise(setImmediate);
+  assert.equal(complete, false); assert.deepEqual(order, ['tool', 'ready', '首段已到达']);
+  stream.enqueue(new TextEncoder().encode('data: {"type":"done"}\n\n')); stream.close();
+  const answer = await pending; assert.equal(answer.answer, '首段已到达'); assert.equal(answer.history.at(-1).content, '首段已到达');
 });
