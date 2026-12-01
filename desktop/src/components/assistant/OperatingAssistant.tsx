@@ -72,7 +72,7 @@ export default function OperatingAssistant({ open, seed, onClose }: { open: bool
       const node = chat.current
       if (node) followOutput.current = node.scrollHeight - node.scrollTop - node.clientHeight < 72
     }}>
-      {!entries.length && <div className="assistant-welcome"><h3>从执行记录中找到答案</h3><p>查看普通养号的执行情况、异常和变化。回答会附上查询范围和可追溯的依据。</p>
+      {!entries.length && <div className="assistant-welcome"><h3>从执行记录中找到答案</h3><p>查询执行记录与 Session 日志的执行情况、异常和明细。回答会附上查询范围和可追溯的依据。</p>
         {PROMPTS.map(text => <button type="button" key={text} onClick={() => void send(text)}>{text}<span>↗</span></button>)}</div>}
       {entries.map(entry => <AssistantEntry key={entry.id} entry={entry} onFollowUp={text => void send(text, entry.scope)} onRetry={() => void send(entry.question, entry.scope, entry.id)} disabled={busy} />)}
       {busy && <div className="assistant-progress" role="status"><span className="assistant-progress-dot" />{progress}</div>}
@@ -84,7 +84,7 @@ export default function OperatingAssistant({ open, seed, onClose }: { open: bool
 export function AssistantDataScope({ scope, onClear, disabled }: { scope: AssistantScope; onClear: () => void; disabled: boolean }) {
   const contextual = Boolean(scope.startTs || scope.endTs || scope.accountId)
   return <section className="assistant-scope" aria-label="数据范围"><div className="assistant-scope-label">
-    <strong>{contextual ? '已带入当前页面条件' : '全部可用历史'}</strong><Tag>TikTok · 普通养号</Tag></div>
+    <strong>{contextual ? '已带入当前页面条件' : '全部可用历史'}</strong><Tag>TikTok · 执行记录与日志</Tag></div>
     {contextual && <div className="assistant-scope-context"><span className="assistant-meta">{formatAssistantScope(scope)}</span>
       <Button size="small" disabled={disabled} onClick={onClear}>查询全部数据</Button></div>}
     <span className="assistant-meta">可直接在问题中指定时间、账号或执行状态。</span>
@@ -94,10 +94,10 @@ export function AssistantDataScope({ scope, onClear, disabled }: { scope: Assist
 export function AssistantEntry({ entry, onFollowUp, onRetry, disabled }: { entry: Entry; onFollowUp: (text: string) => void; onRetry?: () => void; disabled: boolean }) {
   const scopes = [...new Set(entry.results.map(result => formatAssistantScope(result.scope)))]
   const hasPeriod = entry.results.some(result => result.scope.startTs && result.scope.endTs)
-  return <article className="assistant-entry"><div className="assistant-user-message"><AssistantAvatar kind="user" /><div className="assistant-message-column">
+  return <article className="assistant-entry"><div className="assistant-user-message"><div className="assistant-message-column">
     <div className="assistant-message-label">你</div><div className="assistant-question">{entry.question}</div>
     <p className="assistant-meta">{scopes.length ? `本次依据范围：${scopes.join('；')}` : `数据范围：${formatAssistantScope(entry.scope)}`}</p>
-  </div></div>
+  </div><AssistantAvatar kind="user" /></div>
     <div className="assistant-agent-message"><AssistantAvatar kind="assistant" /><div className="assistant-message-column"><div className="assistant-message-label">运营助手</div>
       <AssistantAnalysisTimeline steps={entry.steps ?? []} running={entry.phase === 'analyzing'} phase={entry.phase} elapsedMs={entry.endedAt && entry.startedAt ? entry.endedAt - entry.startedAt : undefined} />
       {entry.answer && <AssistantMarkdown content={entry.answer} />}

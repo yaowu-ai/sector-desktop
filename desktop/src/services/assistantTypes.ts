@@ -2,6 +2,7 @@ import type { DesktopSession } from './desktopApi'
 
 export const ASSISTANT_TOOL_NAMES = [
   'get_warmup_summary', 'list_warmup_runs', 'get_run_details', 'search_execution_logs',
+  'list_execution_records', 'summarize_execution_records', 'get_execution_record', 'get_execution_log_details',
 ] as const
 
 export type AssistantToolName = (typeof ASSISTANT_TOOL_NAMES)[number]
@@ -24,6 +25,7 @@ export type AssistantMessage =
   | { role: 'tool'; content: string; toolCallId: string }
 
 export interface AssistantContext {
+  evidenceVersion?: 2
   now: string
   timezoneOffsetMinutes: number
   scope?: AssistantScope
@@ -36,12 +38,13 @@ export interface AssistantTurnResponse {
 
 export interface AssistantEvidence extends AssistantScope {
   id: string
-  kind: 'record' | 'log' | 'run'
+  kind: 'record' | 'log' | 'run' | 'execution'
   label: string
   runId?: string
   file?: string
   offset?: number
   generation?: string
+  dataset?: string
   recordId?: number | string
 }
 

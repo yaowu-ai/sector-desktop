@@ -33,9 +33,11 @@ export function AssistantEvidenceSources({ results, onEvidence }: SourcesProps) 
 }
 
 export function EvidenceSourceRow({ evidence, snippet, onEvidence }: Source & Pick<SourcesProps, 'onEvidence'>) {
+  const category = evidence.kind === 'log' ? '执行日志' : evidence.kind === 'run' ? '运行阶段'
+    : ({ videos: '视频明细', target_engagements: '目标互动', target_follows: '目标关注' } as Record<string, string>)[evidence.dataset ?? 'actions'] ?? '动作记录'
   return <button type="button" className="assistant-source-row" onClick={() => onEvidence(evidence)}>
     <FileText size={15} aria-hidden="true" /><span><strong>{evidence.label}</strong>
-      <span className="assistant-source-meta">{evidence.accountId ? `账号：${evidence.accountId}` : '账号未标注'} · {evidence.kind === 'log' ? '执行日志' : evidence.kind === 'run' ? '运行阶段' : '动作记录'}</span>
+      <span className="assistant-source-meta">{evidence.accountId ? `账号：${evidence.accountId}` : '账号未标注'} · {category}</span>
       {snippet && <span className="assistant-source-snippet">{snippet}</span>}
     </span><ChevronRight size={14} aria-hidden="true" />
   </button>

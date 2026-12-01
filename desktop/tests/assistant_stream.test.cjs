@@ -261,3 +261,45 @@ test('exactly 8192 answer characters are accepted, a subsequent delta over the c
   assert.equal(no.deltas.length, 1)
   assert.equal(no.deltas[0].length, 8192)
 })
+
+
+test('a repeated query ends planning and streams one answer without another local read', async () => {
+  const h = harness({ replies: [{ content: '', toolCalls: [call] },
+    { content: '', toolCalls: [{ ...call, id: 'new-id-same-query' }] }] })
+  const pending = h.ask()
+  await until(() => h.requests.length === 3)
+  assert.equal(h.invokes.length, 1)
+  assert.equal(h.requests.filter(r => r.url.endsWith('/turn')).length, 2)
+  assert.equal(h.requests.filter(r => r.url.endsWith('/answer')).length, 1)
+  assert.match(h.requests[2].json.messages.at(-1).content, /重复查询/)
+  h.send(frame({ type: 'delta', delta: '已有依据的结论。' }) + frame({ type: 'done' }))
+  assert.equal((await pending).answer, '已有依据的结论。')
+})
+
+test('three distinct planning rounds reserve exactly one final answer request', async () => {
+  const h = harness({ replies: Array.from({ length: 3 }, (_, i) => ({ content: '', toolCalls: [
+    { ...call, id: `page-${i}`, arguments: { ...scope, limit: i + 1 } },
+  ] })) })
+  const pending = h.ask()
+  await until(() => h.requests.length === 4)
+  h.send(frame({ type: 'delta', delta: '基于当前证据回答，剩余明细未读取。' }) + frame({ type: 'done' }))
+  await pending
+  assert.equal(h.invokes.length, 3)
+  assert.equal(h.requests.filter(r => r.url.endsWith('/turn')).length, 3)
+  assert.equal(h.requests.filter(r => r.url.endsWith('/answer')).length, 1)
+  assert(h.requests.every(r => r.json.context.now === h.requests[0].json.context.now))
+  assert(h.requests.every(r => r.json.context.evidenceVersion === 2))
+  assert.match(h.requests[3].json.messages.at(-1).content, /预算/)
+})
+
+test('six local queries end acquisition without a seventh tool call', async () => {
+  const batch = (start, count) => ({ content: '', toolCalls: Array.from({ length: count }, (_, i) => ({
+    ...call, id: `unique-${start+i}`, arguments: { ...scope, limit: start+i },
+  })) })
+  const h = harness({ replies: [batch(1,4),batch(5,2)] }), pending = h.ask()
+  await until(() => h.requests.length === 3)
+  h.send(frame({ type: 'delta', delta: '预算内回答。' }) + frame({ type: 'done' }))
+  await pending
+  assert.equal(h.invokes.length, 6)
+  assert.equal(h.requests.filter(r => r.url.endsWith('/answer')).length, 1)
+})

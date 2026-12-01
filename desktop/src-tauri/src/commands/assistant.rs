@@ -1,4 +1,5 @@
 //! Isolated, bounded local evidence for the operating assistant.
+mod execution;
 mod journal;
 mod log_search;
 mod records;
@@ -23,7 +24,7 @@ pub struct QueryRequest {
     pub args: Args,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Args {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -35,6 +36,13 @@ pub struct Args {
     pub keyword: Option<String>,
     pub status: Option<String>,
     pub limit: Option<usize>,
+    pub dataset: Option<String>,
+    pub action: Option<String>,
+    pub record_status: Option<String>,
+    pub group_by: Option<String>,
+    pub cursor: Option<String>,
+    pub record_id: Option<i64>,
+    pub content_offset: Option<usize>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -70,6 +78,8 @@ pub struct Evidence {
     pub generation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset: Option<String>,
 }
 
 #[derive(Default, Debug, Serialize)]
@@ -189,13 +199,24 @@ fn validate(args: &Args) -> Result<(), String> {
     if args.limit.is_some_and(|n| n == 0 || n > 100) {
         return Err("查询条数应在1至100之间".into());
     }
-    for value in [&args.account_id, &args.run_id, &args.keyword]
-        .into_iter()
-        .flatten()
+    for value in [
+        &args.account_id,
+        &args.run_id,
+        &args.keyword,
+        &args.action,
+        &args.record_status,
+    ]
+    .into_iter()
+    .flatten()
     {
         if value.is_empty() || value.len() > 256 || value.chars().any(char::is_control) {
             return Err("查询条件不合法".into());
         }
+    }
+    if args.cursor.as_ref().is_some_and(|s| s.len() > 4096)
+        || args.content_offset.is_some_and(|n| n > 100_000_000)
+    {
+        return Err("分页或明细位置不合法".into());
     }
     if args
         .status
@@ -241,6 +262,7 @@ fn base_evidence(kind: &str, id: String, label: String, args: &Args) -> Evidence
         offset: None,
         generation: None,
         record_id: None,
+        dataset: None,
     }
 }
 
@@ -253,6 +275,10 @@ fn query_local(request: QueryRequest, sources: &Sources) -> Result<ToolResult, S
             journal::query_runs(sources, &request, &mut coverage)?
         }
         "search_execution_logs" => log_search::search(sources, &request.args, &mut coverage)?,
+        "list_execution_records" | "summarize_execution_records" | "get_execution_record" => {
+            execution::query(sources, &request, &mut coverage)?
+        }
+        "get_execution_log_details" => log_search::details(sources, &request.args)?,
         _ => return Err("助手不支持此工具".into()),
     };
     let result = ToolResult {
@@ -309,6 +335,9 @@ fn bounded(mut result: ToolResult) -> Result<ToolResult, String> {
         .len()
         > MAX_OUTPUT
     {
+        if result.data.get("nextCursor").is_some() {
+            return Err("分页结果超过输出预算，请减少每页limit；没有跳过任何后续记录".into());
+        }
         result
             .coverage
             .truncate("结果超过显示上限，已缩减明细，请缩小查询范围。");
@@ -347,11 +376,19 @@ fn read_evidence(sources: &Sources, evidence: &Evidence) -> Result<EvidenceConte
         keyword: None,
         status: None,
         limit: Some(10),
+        dataset: None,
+        action: None,
+        record_status: None,
+        group_by: None,
+        cursor: None,
+        record_id: None,
+        content_offset: None,
     };
     validate(&args)?;
     match evidence.kind.as_str() {
         "log" => log_search::read(sources, evidence),
         "record" => records::read(sources, evidence),
+        "execution" => execution::read(sources, evidence),
         "run" => {
             if evidence
                 .run_id

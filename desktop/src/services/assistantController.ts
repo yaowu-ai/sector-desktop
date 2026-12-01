@@ -2,20 +2,22 @@ import { invoke } from '@tauri-apps/api/core'
 import { requestAssistantAnswer, requestAssistantTurn, stoppedError } from './assistantApi'
 import { ASSISTANT_TOOL_NAMES } from './assistantTypes'
 import type {
-  AskAssistantParams, AssistantAnswer, AssistantMessage, AssistantScope, AssistantToolCall, AssistantToolResult,
+  AskAssistantParams, AssistantAnswer, AssistantContext, AssistantMessage, AssistantScope, AssistantToolCall, AssistantToolResult,
 } from './assistantTypes'
 
 const MAX_MESSAGES = 20
 const MAX_HISTORY_CHARS = 150_000
 const MAX_HISTORY_BYTES = 220_000
-const MAX_ROUNDS = 6
-const MAX_CALLS = 12
+const MAX_ROUNDS = 3
+const MAX_CALLS = 6
 const TOTAL_TIMEOUT_MS = 120_000
 const TOOL_BYTES = 32_000
-const ARGUMENT_KEYS = new Set(['startTs', 'endTs', 'accountId', 'runId', 'keyword', 'status', 'limit'])
+const ARGUMENT_KEYS = new Set(['startTs', 'endTs', 'accountId', 'runId', 'keyword', 'status', 'limit', 'dataset', 'action', 'recordStatus', 'groupBy', 'cursor', 'recordId', 'contentOffset'])
 const TOOL_LABELS = {
   get_warmup_summary: '正在统计执行记录…', list_warmup_runs: '正在查询执行明细…',
   get_run_details: '正在查看执行阶段…', search_execution_logs: '正在查找相关日志…',
+  list_execution_records: '正在读取执行记录明细…', summarize_execution_records: '正在统计完整查询范围…',
+  get_execution_record: '正在读取单条执行详情…', get_execution_log_details: '正在读取日志详情…',
 }
 
 /** 默认可查询本机全部保留记录；日期只由明确问题或页面筛选提供。 */
@@ -32,7 +34,8 @@ export async function askAssistant(params: AskAssistantParams): Promise<Assistan
   const results: AssistantToolResult[] = []
   const deadline = analysisDeadline(params.signal)
   try {
-    return await executeRounds({ params: fixedParams, previous, active, results, signal: deadline.signal })
+    return await executeRounds({ params: fixedParams, previous, active, results, signal: deadline.signal,
+      context: { evidenceVersion: 2, now: new Date().toISOString(), timezoneOffsetMinutes: new Date().getTimezoneOffset(), scope: fixedParams.scope } })
   } catch (error) {
     if (params.signal?.aborted) throw stoppedError()
     if (deadline.signal.aborted) throw new Error('本次分析耗时过长，请缩小查询范围后重试')
@@ -41,6 +44,7 @@ export async function askAssistant(params: AskAssistantParams): Promise<Assistan
 }
 
 interface RoundState {
+  context: AssistantContext
   params: AskAssistantParams
   previous: AssistantMessage[][]
   active: AssistantMessage[]
@@ -50,22 +54,43 @@ interface RoundState {
 
 async function executeRounds(state: RoundState): Promise<AssistantAnswer> {
   let calls = 0
+  const queried = new Set<string>()
   for (let round = 0; round < MAX_ROUNDS; round++) {
     assertActive(state.signal)
     state.params.onProgress?.(round ? '正在整理查询结果…' : '正在分析问题…')
     const response = await requestAssistantTurn({ session: state.params.session, apiBaseUrl: state.params.apiBaseUrl,
-      context: { now: new Date().toISOString(), timezoneOffsetMinutes: new Date().getTimezoneOffset(), scope: state.params.scope },
+      context: state.context,
       messages: fitMessages(state.previous, state.active), signal: state.signal,
       ...(state.params.onAnswerDelta ? { analysisOnly: true } : {}) })
     assertActive(state.signal)
     if (!response.toolCalls.length) return state.params.onAnswerDelta ? streamAnswer(state) : completeAnswer(state, response.content)
-    calls += response.toolCalls.length
-    if (calls > MAX_CALLS || round === MAX_ROUNDS - 1) throw new Error('本次分析步骤达到上限，请缩小范围或拆分问题')
-    const toolCalls = validateCallBatch(response.toolCalls, state.params.scope)
+    const batch = validateCallBatch(response.toolCalls, state.params.scope)
+    const toolCalls = batch.filter(call => {
+      const key = JSON.stringify([call.name, Object.keys(call.arguments).sort().map(key => [key, call.arguments[key]])])
+      if (queried.has(key)) return false
+      queried.add(key); return true
+    })
+    if (!toolCalls.length) return stopPlanning(state, '已阻止重复查询；基于已有依据回答，未自动重试。')
+    if (calls + toolCalls.length > MAX_CALLS) return stopPlanning(state, '已达到每问6次本地查询预算；未继续采集的数据不能视为完整明细。')
+    calls += toolCalls.length
     state.active.push({ role: 'assistant', content: response.content, toolCalls })
     for (const call of toolCalls) await executeTool({ state, call })
+    if (calls === MAX_CALLS) break
   }
-  throw new Error('本次分析步骤达到上限')
+  return stopPlanning(state, '已达到每问3次规划请求或6次本地查询预算；只根据已有依据回答。')
+}
+
+function stopPlanning(state: RoundState, warning: string): Promise<AssistantAnswer> {
+  // One final answer request is reserved; provider errors are never retried.
+  for (const message of state.active) {
+    if (message.role !== 'tool') continue
+    const result = JSON.parse(message.content) as AssistantToolResult
+    result.coverage.warnings = [...result.coverage.warnings, warning]
+    message.content = JSON.stringify(result)
+  }
+  for (const result of state.results) result.coverage.warnings.push(warning)
+  if (!state.params.onAnswerDelta) throw new Error(warning)
+  return streamAnswer(state)
 }
 
 function completeAnswer(state: RoundState, content: string): AssistantAnswer {
@@ -88,7 +113,7 @@ async function streamAnswer(state: RoundState) {
   state.params.onAnswerStart?.()
   assertActive(state.signal)
   const content = await requestAssistantAnswer({ session: state.params.session, apiBaseUrl: state.params.apiBaseUrl,
-    context: { now: new Date().toISOString(), timezoneOffsetMinutes: new Date().getTimezoneOffset(), scope: state.params.scope },
+    context: state.context,
     messages, signal: state.signal, onDelta: delta => {
       assertActive(state.signal)
       state.params.onAnswerDelta?.(delta)
@@ -167,11 +192,22 @@ function normalizedArguments(call: AssistantToolCall, scope: AssistantScope): Re
   }
   if (args.accountId === undefined && scope.accountId) args.accountId = scope.accountId
   validateScope(args as unknown as AssistantScope)
-  for (const key of ['runId', 'keyword', 'status'] as const) validateOptionalText(args, key, key === 'keyword' ? 200 : 128)
+  for (const key of ['runId', 'keyword', 'status', 'action', 'recordStatus'] as const) validateOptionalText(args, key, key === 'keyword' ? 200 : 128)
   if (args.status !== undefined && !['completed', 'failed', 'skipped', 'unfinished'].includes(String(args.status))) throw new Error('运行状态查询参数无效')
   if (args.limit !== undefined && (!Number.isInteger(args.limit) || Number(args.limit) < 1 || Number(args.limit) > 100)) throw new Error('查询数量必须在1到100之间')
+  validateEvidenceArguments(call.name, args)
   if (call.name === 'get_run_details' && !args.runId) throw new Error('查看执行详情需要运行标识')
   return args
+}
+
+function validateEvidenceArguments(name: string, args: Record<string, unknown>) {
+  validateOptionalText(args, 'cursor', 4096)
+  if (args.dataset !== undefined && !['actions', 'videos', 'target_engagements', 'target_follows'].includes(String(args.dataset))) throw new Error('执行记录来源无效')
+  if (args.groupBy !== undefined && !['action', 'status', 'detail'].includes(String(args.groupBy))) throw new Error('统计分组无效')
+  if (args.recordId !== undefined && (!Number.isSafeInteger(args.recordId) || Number(args.recordId) < 1)) throw new Error('执行记录标识无效')
+  if (args.contentOffset !== undefined && (!Number.isSafeInteger(args.contentOffset) || Number(args.contentOffset) < 0 || Number(args.contentOffset) > 100000000)) throw new Error('明细续读位置无效')
+  if (name === 'get_execution_record' && !args.recordId) throw new Error('查看明细需要记录标识')
+  if (name === 'get_execution_log_details' && !args.cursor) throw new Error('查看日志明细需要detailCursor')
 }
 
 function validateQuestion(params: AskAssistantParams) {
