@@ -59,6 +59,8 @@ test('real controller closes tool round trips with matching IDs and local eviden
   assert.equal(h.requests[0].headers.Authorization, 'Bearer private-access')
   assert.equal(h.requests[0].url, 'https://sector.example/api/desktop/assistant/turn')
   assert.equal(h.requests[0].json.deviceFingerprint, 'device-7')
+  assert.equal(Object.hasOwn(h.requests[0].json, 'analysisOnly'), false)
+  assert(h.requests.every(request => request.url.endsWith('/assistant/turn')))
   assert(!h.requests[0].body.includes('private-access'))
 })
 

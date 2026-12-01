@@ -27,6 +27,7 @@ function panel(open) {
     './AssistantMessageParts': { AssistantAnalysisTimeline: () => null, AssistantAvatar: () => null, assistantToolStepLabel: tool => tool },
     './AssistantMarkdown': { AssistantMarkdown() {} },
     '../../services/assistantScope': load('../../services/assistantScope.ts'),
+    '../../services/assistantPresentation': load('../../services/assistantPresentation.ts'),
     './AssistantDrawerShell': { AssistantDrawerShell: shell },
   }, { document: { body: { classList: { toggle: (...args) => mutations.push(args), remove: (...args) => mutations.push(args) } } } });
   return { root: module.default({ open, onClose() {} }), shell, effects, mutations };

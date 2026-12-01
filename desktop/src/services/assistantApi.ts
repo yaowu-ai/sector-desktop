@@ -1,6 +1,6 @@
 import { getDeviceFingerprint } from './desktopApi'
 import { ASSISTANT_TOOL_NAMES } from './assistantTypes'
-import type { AssistantTurnParams, AssistantTurnResponse, AssistantToolCall } from './assistantTypes'
+import type { AssistantAnswerParams, AssistantTurnParams, AssistantTurnResponse, AssistantToolCall } from './assistantTypes'
 
 const RESPONSE_BYTES = 256 * 1024
 const TURN_TIMEOUT_MS = 35_000
@@ -23,23 +23,118 @@ export async function requestAssistantTurn(params: AssistantTurnParams): Promise
   }
 }
 
+/** 分析结束后读取真正的回答流；只有收到done才返回可写入历史的完整回答。 */
+export async function requestAssistantAnswer(params: AssistantAnswerParams): Promise<string> {
+  assertTechnician(params)
+  const request = buildRequest(params, 'answer')
+  const deadline = createDeadline(params.signal)
+  try {
+    const response = await fetch(request.url, { ...request.options, signal: deadline.signal })
+    await assertAnswerStream(response)
+    return await readAnswerStream(response, { ...params, signal: deadline.signal })
+  } catch (error) {
+    if (params.signal?.aborted) throw stoppedError()
+    if (deadline.signal.aborted) throw new Error('助手请求超时，请稍后重试或缩小查询范围')
+    throw error instanceof Error ? error : new Error(errorMessage(error))
+  } finally { deadline.dispose() }
+}
+
 /** 客户端提前阻止无权入口；服务端仍重新读取当前角色与授权。 */
 function assertTechnician(params: AssistantTurnParams) {
   if (params.signal?.aborted) throw stoppedError()
   if (params.session.userRole !== 1 || !params.session.accessToken) throw new Error('运营助手仅向技术人员开放')
 }
 
-function buildRequest(params: AssistantTurnParams) {
+function buildRequest(params: AssistantTurnParams, kind: 'turn' | 'answer' = 'turn') {
   const base = new URL(params.apiBaseUrl.trim())
   if (!['https:', 'http:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
     throw new Error('助手服务地址无效')
   }
-  const body = JSON.stringify({ deviceFingerprint: getDeviceFingerprint(), context: params.context, messages: params.messages })
+  const body = JSON.stringify({ deviceFingerprint: getDeviceFingerprint(), context: params.context, messages: params.messages,
+    ...(kind === 'turn' && params.analysisOnly === true ? { analysisOnly: true } : {}) })
   if (new TextEncoder().encode(body).length > RESPONSE_BYTES) throw new Error('对话内容过大，请开始新对话或缩小查询范围')
-  return { url: `${base.toString().replace(/\/+$/, '')}/assistant/turn`, options: {
-    method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json',
+  return { url: `${base.toString().replace(/\/+$/, '')}/assistant/${kind}`, options: {
+    method: 'POST', headers: { Accept: kind === 'answer' ? 'text/event-stream' : 'application/json', 'Content-Type': 'application/json',
       Authorization: `Bearer ${params.session.accessToken}` }, body,
   } }
+}
+
+async function assertAnswerStream(response: Response) {
+  const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  if (contentType === 'application/json') {
+    parseEnvelope(response, await readEnvelope(response))
+    throw new Error('助手流式响应格式无效，请重试')
+  }
+  if (!response.ok) throw new Error(`助手请求失败（HTTP ${response.status}）`)
+  if (contentType !== 'text/event-stream') throw new Error('助手流式响应格式无效，请重试')
+}
+
+interface AnswerStreamState {
+  buffer: string
+  content: string
+  bytes: number
+  done: boolean
+}
+
+async function readAnswerStream(response: Response, params: AssistantAnswerParams & { signal: AbortSignal }) {
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error('助手流式响应不可读取，请重试')
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  const state: AnswerStreamState = { buffer: '', content: '', bytes: 0, done: false }
+  try {
+    while (!state.done) {
+      const chunk = await readAnswerChunk(reader, params.signal)
+      if (params.signal.aborted) throw stoppedError()
+      state.bytes += chunk.value?.byteLength ?? 0
+      if (state.bytes > RESPONSE_BYTES) throw new Error('助手流式响应过大，请缩小查询范围')
+      state.buffer += decoder.decode(chunk.value, { stream: !chunk.done })
+      consumeAnswerFrames(state, params)
+      if (chunk.done && !state.done) throw new Error('回答流已中断，未收到完整结束标记，请重试')
+    }
+    return state.content
+  } finally {
+    void reader.cancel().catch(() => undefined)
+    reader.releaseLock()
+  }
+}
+
+/** 本地取消同时打断悬挂读取；底层fetch/stream即使迟到也不能交付回调。 */
+async function readAnswerChunk(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal) {
+  if (signal.aborted) throw stoppedError()
+  return new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+    const stop = () => { reject(stoppedError()); void reader.cancel().catch(() => undefined) }
+    signal.addEventListener('abort', stop, { once: true })
+    reader.read().then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+  })
+}
+
+/** 帧可以跨网络块和UTF-8字符；只有空行结束的data帧才可交付。 */
+function consumeAnswerFrames(state: AnswerStreamState, params: AssistantAnswerParams & { signal: AbortSignal }) {
+  let match: RegExpExecArray | null
+  while ((match = /\r?\n\r?\n|\r\r/.exec(state.buffer))) {
+    if (params.signal.aborted) throw stoppedError()
+    const frame = state.buffer.slice(0, match.index)
+    state.buffer = state.buffer.slice(match.index + match[0].length)
+    const data = frame.split(/\r\n|\r|\n/).filter(line => line.startsWith('data:'))
+      .map(line => line.slice(5).replace(/^ /, '')).join('\n')
+    if (!data) continue
+    const event = parseAnswerEvent(data)
+    if (event.type === 'error') throw new Error(event.message)
+    if (event.type === 'done') { state.done = true; return }
+    if (state.content.length + event.delta.length > 8192) throw new Error('助手回答超过长度上限，请拆分问题')
+    state.content += event.delta
+    if (params.signal.aborted) throw stoppedError()
+    if (event.delta) params.onDelta?.(event.delta)
+  }
+}
+
+function parseAnswerEvent(data: string): { type: 'delta'; delta: string } | { type: 'done' } | { type: 'error'; message: string } {
+  let event: { type?: unknown; delta?: unknown; message?: unknown } | null
+  try { event = JSON.parse(data) as typeof event } catch { throw new Error('助手流式响应格式无效，请重试') }
+  if (event?.type === 'done') return { type: 'done' }
+  if (event?.type === 'delta' && typeof event.delta === 'string') return { type: 'delta', delta: event.delta }
+  if (event?.type === 'error' && typeof event.message === 'string') return { type: 'error', message: event.message.slice(0, 500) || '回答生成中断，请重试' }
+  throw new Error('助手流式响应格式无效，请重试')
 }
 
 function createDeadline(external?: AbortSignal) {

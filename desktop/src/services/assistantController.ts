@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { requestAssistantTurn, stoppedError } from './assistantApi'
+import { requestAssistantAnswer, requestAssistantTurn, stoppedError } from './assistantApi'
 import { ASSISTANT_TOOL_NAMES } from './assistantTypes'
 import type {
   AskAssistantParams, AssistantAnswer, AssistantMessage, AssistantScope, AssistantToolCall, AssistantToolResult,
@@ -55,9 +55,10 @@ async function executeRounds(state: RoundState): Promise<AssistantAnswer> {
     state.params.onProgress?.(round ? '正在整理查询结果…' : '正在分析问题…')
     const response = await requestAssistantTurn({ session: state.params.session, apiBaseUrl: state.params.apiBaseUrl,
       context: { now: new Date().toISOString(), timezoneOffsetMinutes: new Date().getTimezoneOffset(), scope: state.params.scope },
-      messages: fitMessages(state.previous, state.active), signal: state.signal })
+      messages: fitMessages(state.previous, state.active), signal: state.signal,
+      ...(state.params.onAnswerDelta ? { analysisOnly: true } : {}) })
     assertActive(state.signal)
-    if (!response.toolCalls.length) return completeAnswer(state, response.content)
+    if (!response.toolCalls.length) return state.params.onAnswerDelta ? streamAnswer(state) : completeAnswer(state, response.content)
     calls += response.toolCalls.length
     if (calls > MAX_CALLS || round === MAX_ROUNDS - 1) throw new Error('本次分析步骤达到上限，请缩小范围或拆分问题')
     const toolCalls = validateCallBatch(response.toolCalls, state.params.scope)
@@ -69,12 +70,37 @@ async function executeRounds(state: RoundState): Promise<AssistantAnswer> {
 
 function completeAnswer(state: RoundState, content: string): AssistantAnswer {
   if (!content.trim()) throw new Error('助手没有返回回答，请重试或调整问题')
+  return commitAnswer(state, content, groundedResults(state))
+}
+
+function groundedResults(state: RoundState) {
   const cached = state.results.length ? [] : historicalResults(fitMessages(state.previous, state.active), state.params.scope)
   if (!state.results.length && !cached.length) {
     throw new Error('本次回答缺少当前范围的可核验数据，请重试以查询执行记录')
   }
+  return state.results.length ? state.results : cached
+}
+
+async function streamAnswer(state: RoundState) {
+  const results = groundedResults(state)
+  const messages = fitMessages(state.previous, state.active)
+  assertActive(state.signal)
+  state.params.onAnswerStart?.()
+  assertActive(state.signal)
+  const content = await requestAssistantAnswer({ session: state.params.session, apiBaseUrl: state.params.apiBaseUrl,
+    context: { now: new Date().toISOString(), timezoneOffsetMinutes: new Date().getTimezoneOffset(), scope: state.params.scope },
+    messages, signal: state.signal, onDelta: delta => {
+      assertActive(state.signal)
+      state.params.onAnswerDelta?.(delta)
+    } })
+  assertActive(state.signal)
+  if (!content.trim()) throw new Error('助手没有返回回答，请重试或调整问题')
+  return commitAnswer(state, content, results)
+}
+
+function commitAnswer(state: RoundState, content: string, results: AssistantToolResult[]): AssistantAnswer {
   state.active.push({ role: 'assistant', content })
-  return { answer: content, history: fitMessages(state.previous, state.active), results: state.results.length ? state.results : cached }
+  return { answer: content, history: fitMessages(state.previous, state.active), results }
 }
 
 function historicalResults(messages: AssistantMessage[], scope: AssistantScope) {
@@ -119,6 +145,8 @@ async function executeTool({ state, call }: { state: RoundState; call: Assistant
   assertActive(state.signal)
   state.params.onProgress?.(TOOL_LABELS[call.name])
   const args = normalizedArguments(call, state.params.scope)
+  state.params.onToolStart?.(call)
+  assertActive(state.signal)
   const raw = await abortable(invoke<AssistantToolResult>('query_assistant', { request: { name: call.name, args } }), state.signal)
   assertActive(state.signal)
   const result = validateToolResult({ value: raw, tool: call.name, args })

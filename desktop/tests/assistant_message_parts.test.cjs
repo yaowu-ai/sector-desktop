@@ -38,3 +38,11 @@ test('completed timeline collapses as a compact summary', () => {
   const html = renderToStaticMarkup(React.createElement(AssistantAnalysisTimeline, { running: false, steps: [{ id: '1', label: '查询完成', status: 'completed' }] }))
   assert.match(html, /分析完成/); assert.match(html, /1 个步骤/); assert.match(html, /is-completed/)
 })
+
+test('analysis remains completed when the later answer is stopped and coverage warnings stay distinct', () => {
+  const { AssistantAnalysisTimeline } = load()
+  const html = renderToStaticMarkup(React.createElement(AssistantAnalysisTimeline, { running: false, phase: 'stopped', steps: [
+    { id: '1', label: '读取记录', status: 'warning', detail: '部分数据' },
+  ] }))
+  assert.match(html, /分析完成/); assert.match(html, /is-warning/); assert.doesNotMatch(html, /分析已停止/)
+})
