@@ -31,3 +31,21 @@ export function createRefreshQueue() {
     if (!running) void drain()
   })
 }
+
+/** Share one in-flight token refresh with all callers using the same token key. */
+export function createRefreshSingleFlight<T>() {
+  let active: { key: string; request: Promise<T> } | undefined
+
+  return (key: string, task: () => Promise<T>): Promise<T> => {
+    if (active?.key === key) return active.request
+
+    const request = Promise.resolve().then(task)
+    active = { key, request }
+    void request
+      .finally(() => {
+        if (active?.request === request) active = undefined
+      })
+      .catch(() => undefined)
+    return request
+  }
+}

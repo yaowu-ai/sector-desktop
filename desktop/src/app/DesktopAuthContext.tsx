@@ -11,6 +11,7 @@ import {
 
 import { DesktopLoginPage } from "../pages/DesktopLoginPage";
 import { setLicenseEntitlements } from "../services/api";
+import { createRefreshSingleFlight } from "../services/refreshQueue";
 import {
   activateDesktopDevice,
   applyDesktopAuthResponse,
@@ -91,6 +92,7 @@ export function DesktopAuthProvider({
     null,
   );
   const entitlementRequestRef = useRef<EntitlementRequestEntry | null>(null);
+  const refreshSingleFlightRef = useRef<ReturnType<typeof createRefreshSingleFlight<DesktopSession>> | null>(null);
   const authEpoch = useRef(0);
   const loggingOut = useRef(false);
   const sessionRef = useRef<DesktopSession | null>(null);
@@ -118,12 +120,51 @@ export function DesktopAuthProvider({
         return current;
       }
 
-      const auth = await desktopRefresh(current, nextApiBaseUrl);
-      if (epoch !== authEpoch.current) throw new Error(AUTH_SUPERSEDED);
-      const nextSession = applyDesktopAuthResponse(current, auth);
-      saveDesktopSession(nextSession);
-      setSession(nextSession);
-      return nextSession;
+      if (!refreshSingleFlightRef.current) {
+        refreshSingleFlightRef.current = createRefreshSingleFlight<DesktopSession>();
+      }
+      const refreshToken = current.refreshToken;
+      const refreshKey = `${nextApiBaseUrl}|${refreshToken}`;
+      return refreshSingleFlightRef.current(refreshKey, async () => {
+        try {
+          const auth = await desktopRefresh(current, nextApiBaseUrl);
+          if (epoch !== authEpoch.current) throw new Error(AUTH_SUPERSEDED);
+
+          const latest = loadDesktopSession();
+          if (
+            latest &&
+            latest.refreshToken &&
+            latest.refreshToken !== refreshToken &&
+            latest.expiresAt > Date.now()
+          ) {
+            setSession(latest);
+            return latest;
+          }
+
+          const nextSession = applyDesktopAuthResponse(current, auth);
+          saveDesktopSession(nextSession);
+          setSession(nextSession);
+          return nextSession;
+        } catch (error) {
+          if (epoch !== authEpoch.current) throw new Error(AUTH_SUPERSEDED);
+
+          // Another desktop instance may have rotated the token successfully.
+          // Reuse that session instead of clearing a valid login after a stale-token 4011.
+          if (isDesktopAuthExpiredError(formatError(error))) {
+            const latest = loadDesktopSession();
+            if (
+              latest &&
+              latest.refreshToken &&
+              latest.refreshToken !== refreshToken &&
+              latest.expiresAt > Date.now()
+            ) {
+              setSession(latest);
+              return latest;
+            }
+          }
+          throw error;
+        }
+      });
     },
     [apiBaseUrl],
   );
