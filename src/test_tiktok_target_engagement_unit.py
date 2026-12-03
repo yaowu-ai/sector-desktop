@@ -102,6 +102,38 @@ class TargetEngagementRegressionTests(unittest.TestCase):
 
 class TargetVideoDiscoveryRegressionTests(unittest.TestCase):
     @patch.object(engagement, "human_pause")
+    def test_selected_videos_tab_is_not_reclicked_before_scanning(self, _pause):
+        page = MagicMock()
+        page.url = "https://www.tiktok.com/@brand"
+        tab = page.get_by_role.return_value
+        tab.count.return_value = 1
+        tab.nth.return_value.is_visible.return_value = True
+        tab.nth.return_value.get_attribute.return_value = "true"
+        anchors = page.locator.return_value
+        anchors.count.return_value = 1
+        anchors.nth.return_value.get_attribute.return_value = "/@brand/video/101"
+
+        self.assertEqual(engagement.fetch_recent_videos(page, "brand"), ["101"])
+        tab.nth.return_value.scroll_into_view_if_needed.assert_not_called()
+        tab.nth.return_value.click.assert_not_called()
+
+    @patch.object(engagement, "human_pause")
+    def test_unselected_videos_tab_still_switches_before_scanning(self, _pause):
+        page = MagicMock()
+        page.url = "https://www.tiktok.com/@brand"
+        tab = page.get_by_role.return_value
+        tab.count.return_value = 1
+        tab.nth.return_value.is_visible.return_value = True
+        tab.nth.return_value.get_attribute.return_value = "false"
+        anchors = page.locator.return_value
+        anchors.count.return_value = 1
+        anchors.nth.return_value.get_attribute.return_value = "/@brand/video/101"
+
+        self.assertEqual(engagement.fetch_recent_videos(page, "brand"), ["101"])
+        tab.nth.return_value.scroll_into_view_if_needed.assert_called_once_with(timeout=2000)
+        tab.nth.return_value.click.assert_called_once_with(timeout=2000)
+
+    @patch.object(engagement, "human_pause")
     def test_only_video_links_owned_by_the_target_are_collected(self, _pause):
         page = MagicMock()
         page.url = "https://www.tiktok.com/@brand"
