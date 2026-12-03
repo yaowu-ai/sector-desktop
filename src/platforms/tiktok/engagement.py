@@ -38,7 +38,9 @@ def fetch_recent_videos(page, handle, max_items=12, scan_limit=60):
     tab = unique_visible(page.get_by_role("tab", name=re.compile(r"^(Videos|视频|影片)$", re.I)))
     if tab is None:
         tab = unique_visible(page.get_by_text(re.compile(r"^(Videos|视频|影片)$", re.I)))
-    if tab is not None:
+    # TikTok may keep the selected tab visible while its panel re-renders.
+    # Avoid a redundant scroll/click that can time out before we scan videos.
+    if tab is not None and tab.get_attribute("aria-selected") != "true":
         tab.scroll_into_view_if_needed(timeout=2000)
         tab.click(timeout=2000)
 
