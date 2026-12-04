@@ -106,6 +106,8 @@ const ACTION_LABELS: Record<string, string> = {
   target_comment: "目标评论",
   target_skip: "目标跳过",
   target_watermark: "目标进度记录",
+  target_result: "目标互动结果",
+  target_pending: "目标待完成",
   skip: "跳过",
 };
 
