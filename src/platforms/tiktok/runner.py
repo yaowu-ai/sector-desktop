@@ -348,8 +348,17 @@ def run_session(account, config, conn):
                 summary["like_failures"] += target.get("like_failures", 0)
                 summary["target_comments"] = target["comments"]
                 summary["target_follows"] = target["follows"]
+                summary["target_outcome"] = target.get("outcome", "completed")
+                summary["target_results"] = target.get("targets", [])
+                summary["target_errors"] = target.get("errors", [])
+                if target.get("status") == "error":
+                    summary["error"] = "; ".join(summary["target_errors"]) or "target_engagement_failed"
 
             summary["status"] = "ok"
+            if task_type in {"target_engagement", "full"} and target.get("status") == "error":
+                summary["status"] = "error"
+            if task_type == "target_engagement" and target.get("status") == "skip":
+                summary["status"] = "skip"
             collect_profile_after_task(browser, account, summary, conn)
 
             browser.close()
@@ -358,7 +367,7 @@ def run_session(account, config, conn):
         actual = (time.time() - started) / 60
         summary["duration_actual_min"] = round(actual, 1)
         session_log(
-            f"{account_id} | OK | {summary['videos']}v / {summary['likes']}L / "
+            f"{account_id} | {summary['status'].upper()} | {summary['videos']}v / {summary['likes']}L / "
             f"{summary['like_failures']}LF / {summary['follows']}F / {summary['comments']}C "
             f"(+target {summary['target_videos']}v/{summary['target_likes']}L/"
             f"{summary['target_comments']}C) in {actual:.1f}min",

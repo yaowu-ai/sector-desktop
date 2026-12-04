@@ -347,7 +347,7 @@ class TargetLikePersistenceTests(unittest.TestCase):
     def test_state_reversion_after_comment_is_reported_without_clicking_again(self, _open, _pause, _sleep):
         page = TargetVideoPage()
 
-        def reverted_after_post(*args):
+        def reverted_after_post(*args, **kwargs):
             page.liked = False
             return True
 
