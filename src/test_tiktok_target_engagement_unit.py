@@ -55,7 +55,7 @@ class TargetEngagementRegressionTests(unittest.TestCase):
         events = []
         self.config["target_accounts"].update({"follow": True, "follow_probability": 1.0,
                                                "first_run_latest_n": 2, "max_videos_per_run": 1})
-        with patch.object(target, "follow_target_profile", side_effect=lambda *a: events.append("follow") or "already"), \
+        with patch.object(target, "follow_target_profile", side_effect=lambda *a, **kw: events.append("follow") or "already"), \
                 patch.object(target, "fetch_recent_videos", side_effect=lambda *a: events.append("fetch") or ["103", "102"]), \
                 patch.object(target, "engage_target_video", return_value={
                     "opened": True, "liked": False, "commented": True,
@@ -105,6 +105,7 @@ class TargetVideoDiscoveryRegressionTests(unittest.TestCase):
     def test_selected_videos_tab_is_not_reclicked_before_scanning(self, _pause):
         page = MagicMock()
         page.url = "https://www.tiktok.com/@brand"
+        page.get_by_text.return_value.count.return_value = 0
         tab = page.get_by_role.return_value
         tab.count.return_value = 1
         tab.nth.return_value.is_visible.return_value = True
@@ -121,6 +122,7 @@ class TargetVideoDiscoveryRegressionTests(unittest.TestCase):
     def test_unselected_videos_tab_still_switches_before_scanning(self, _pause):
         page = MagicMock()
         page.url = "https://www.tiktok.com/@brand"
+        page.get_by_text.return_value.count.return_value = 0
         tab = page.get_by_role.return_value
         tab.count.return_value = 1
         tab.nth.return_value.is_visible.return_value = True
@@ -162,7 +164,9 @@ class TargetVideoDiscoveryRegressionTests(unittest.TestCase):
         page.mouse.wheel.reset_mock()
         anchors.count.side_effect = None
         anchors.count.return_value = 0
-        self.assertEqual(engagement.fetch_recent_videos(page, "brand"), [])
+        # Missing cards without an explicit empty state are a loading failure.
+        with self.assertRaisesRegex(RuntimeError, "target_profile_content_timeout"):
+            engagement.fetch_recent_videos(page, "brand")
         self.assertEqual(page.mouse.wheel.call_count, target_page.MAX_PROFILE_SCROLLS)
 
     @patch.object(engagement, "recover_target_page", return_value=(True, "ok"))
@@ -348,7 +352,9 @@ class TargetControlTests(unittest.TestCase):
         page = MagicMock()
         page.url = "https://www.tiktok.com/@brand"
         with patch.object(engagement, "profile_follow_button", side_effect=[
-            self.control(text="Follow"), self.control(text="Following ✓"),
+            self.control(text="Follow"),
+        ] + [
+            self.control(text="Following ✓") for _ in range(engagement.LIKE_CONFIRM_SAMPLES)
         ]):
             self.assertEqual(engagement.follow_target_profile(page, "brand"), "followed")
         click.assert_called_once()

@@ -1,0 +1,532 @@
+{
+  "version": 3,
+  "mode": "code-bugfix",
+  "diagnosis_source": "direct-repository-evidence",
+  "active": false,
+  "phase": "terminal",
+  "terminal_state": "PASS",
+  "repository_root": "E:\\YAOWU\\yangHao\\account-matrix",
+  "direct_evidence_lock": {
+    "schema_version": 1,
+    "kind": "direct-evidence-lock",
+    "producer": "code-bugfix",
+    "lock_id": "target-recognition-summary-20261204",
+    "status": "DIRECT_EVIDENCE_LOCKED",
+    "locked_at": "2026-12-04T11:26:22+08:00",
+    "source_context": {
+      "analysis_class": "non-trivial",
+      "trivial_basis": null,
+      "investigation_boundary": "已锁定的本地目标号识别/结果传播缺口；以合成等价输入和真实本地调用链证明，不锁定现场DOM根因",
+      "repository_root": "E:\\YAOWU\\yangHao\\account-matrix",
+      "code_revision": "58d05fff43fe1260ae06dbe1119188170e230baa",
+      "providers_used": [
+        "repository",
+        "local-command",
+        "user"
+      ],
+      "external_evidence_required": false,
+      "context7": {
+        "status": "N/A",
+        "reason": "目标三态条件、已存在的CSS颜色字符串输入和状态传播由仓库函数及本地测试决定；不改变浏览器API调用语义。"
+      },
+      "deepwiki": {
+        "status": "N/A",
+        "reason": "沿用现有target函数、计数、action_log、runner及任务退出入口，没有引入架构或外部服务。"
+      }
+    },
+    "failure_object": {
+      "trigger_input": "已保存的多目标任务，目标合法身份/浅色心形，或页面未加载、动作识别失败",
+      "state_environment": "本地代码在隔离locator快照和内存SQLite中；保留FYP与其他任务契约",
+      "failing_signal": "目标动作未完成仍skip/ok，runner统计后status ok、CLI退出0",
+      "expected_behavior": {
+        "statement": "识别等价目标用户名和中性心形；待加载与真正空态不同；目标动作失败须汇总到目标结果和任务结果；保留未知状态不点击/单次点击的保护。",
+        "authority_evidence_ids": [
+          "EV-006",
+          "EV-008"
+        ]
+      },
+      "actual_behavior": "新回归在原实现11项出现13次行为断言失败。",
+      "affected_boundary": "TikTok target_page -> engagement -> target -> runner -> target-only batch/exit result",
+      "nearby_objects_not_accepted": [
+        "真实浏览器启动权限失败不是业务超时证据",
+        "不修改水位、历史记录、强制模式、FYP策略、其他平台和统计采集算法"
+      ]
+    },
+    "evidence": [
+      {
+        "id": "EV-001",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "修复前源证据 src/platforms/tiktok/target_page.py",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__platforms__tiktok__target_page.py",
+          "ref": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__platforms__tiktok__target_page.py:1",
+          "content_sha256": "c1c3d57c9544caba899fa967cb85c0d3117ae29d6d1140d3bc1c11e78c05605f"
+        },
+        "captured_at": "2026-12-04T11:26:22+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "本地识别与目标状态传播路径；新回归的输入/期望与已有保护边界"
+        ],
+        "does_not_prove": [
+          "不证明用户现场DOM和安装包身份"
+        ]
+      },
+      {
+        "id": "EV-002",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "修复前源证据 src/platforms/tiktok/engagement.py",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__platforms__tiktok__engagement.py",
+          "ref": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__platforms__tiktok__engagement.py:1",
+          "content_sha256": "dd5c7e71df0bf0bc6389fefa8326bfaa02aa9ae8067e1f59698a8e9ff61f8f43"
+        },
+        "captured_at": "2026-12-04T11:26:22+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "本地识别与目标状态传播路径；新回归的输入/期望与已有保护边界"
+        ],
+        "does_not_prove": [
+          "不证明用户现场DOM和安装包身份"
+        ]
+      },
+      {
+        "id": "EV-003",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "修复前源证据 src/platforms/tiktok/target.py",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__platforms__tiktok__target.py",
+          "ref": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__platforms__tiktok__target.py:1",
+          "content_sha256": "b24080742a9d5659b95bce49d3eee0b9b39395ac04a431f2a35d5063284224d0"
+        },
+        "captured_at": "2026-12-04T11:26:22+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "本地识别与目标状态传播路径；新回归的输入/期望与已有保护边界"
+        ],
+        "does_not_prove": [
+          "不证明用户现场DOM和安装包身份"
+        ]
+      },
+      {
+        "id": "EV-004",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "修复前源证据 src/platforms/tiktok/runner.py",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__platforms__tiktok__runner.py",
+          "ref": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__platforms__tiktok__runner.py:1",
+          "content_sha256": "64be06a05d3da72e3c7048828bc3f8006e924eed2d3a2f3c633330300ba9450f"
+        },
+        "captured_at": "2026-12-04T11:26:22+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "本地识别与目标状态传播路径；新回归的输入/期望与已有保护边界"
+        ],
+        "does_not_prove": [
+          "不证明用户现场DOM和安装包身份"
+        ]
+      },
+      {
+        "id": "EV-005",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "修复前源证据 src/core/runner.py",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__core__runner.py",
+          "ref": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__core__runner.py:1",
+          "content_sha256": "8772a399dc7bab891652a424e748f8a387109d56efe6e47c898a9cd720580411"
+        },
+        "captured_at": "2026-12-04T11:26:22+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "本地识别与目标状态传播路径；新回归的输入/期望与已有保护边界"
+        ],
+        "does_not_prove": [
+          "不证明用户现场DOM和安装包身份"
+        ]
+      },
+      {
+        "id": "EV-006",
+        "kind": "test",
+        "provider": "repository",
+        "summary": "修复前源证据 src/test_tiktok_target_recognition_results_unit.py",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__test_tiktok_target_recognition_results_unit.py",
+          "ref": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__test_tiktok_target_recognition_results_unit.py:1",
+          "content_sha256": "780a474ef30c8144da27d3b34492a9f9cf4315ae3abce9bbd0dcc42116cf2693"
+        },
+        "captured_at": "2026-12-04T11:26:22+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "本地识别与目标状态传播路径；新回归的输入/期望与已有保护边界"
+        ],
+        "does_not_prove": [
+          "不证明用户现场DOM和安装包身份"
+        ]
+      },
+      {
+        "id": "EV-007",
+        "kind": "reproduction",
+        "provider": "local-command",
+        "summary": "变更前新回归11项、13个断言失败：灰白心形未知、subtitle身份遗漏、未加载返回空、延迟关注确认失败、目标失败被外层ok及退出0覆盖。",
+        "source_anchor": {
+          "type": "command",
+          "ref": ".runtime-build-venv/Scripts/python.exe -m unittest discover -s src -p test_tiktok_target_recognition_results_unit.py -v; exit1; 11 tests; failures13"
+        },
+        "captured_at": "2026-12-04T11:26:22+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "同一本地目标号识别到结果汇总链缺口可重复证明"
+        ],
+        "does_not_prove": [
+          "不等同真实TikTok页面复现"
+        ]
+      },
+      {
+        "id": "EV-008",
+        "kind": "user",
+        "provider": "user",
+        "summary": "用户授权先修复目标号互动识别和结果汇总；不执行强制模式、水位或数据库迁移。",
+        "source_anchor": {
+          "type": "user-statement",
+          "ref": "当前请求：先修复一下识别和结果汇总"
+        },
+        "captured_at": "2026-12-04T11:26:22+08:00",
+        "scope": "supporting",
+        "same_failure_object": false,
+        "same_causal_chain": false,
+        "redacted": true,
+        "proves": [
+          "期望行为和修复授权"
+        ],
+        "does_not_prove": [
+          "用户描述不证明根因、实现原因或因果链"
+        ]
+      }
+    ],
+    "equivalent_reproduction_reason": "合成locator给出确切颜色/用户名/延迟状态，运行真实识别函数；内存SQLite运行真实target链并经runner、batch及exit检查，准确闭合本地链；不将其视为用户现场构建复现。",
+    "claims": [
+      {
+        "id": "CL-001",
+        "status": "root-cause",
+        "statement": "目标号识别与汇总将合法等价状态、尚未就绪和识别失败丢失为unknown/空/普通skip；target对这些错误只写日志而不返回失败，上层runner直接ok、目标CLI退出0，导致未完成的动作呈现为正常完成。",
+        "evidence_ids": [
+          "EV-001",
+          "EV-002",
+          "EV-003",
+          "EV-004",
+          "EV-005",
+          "EV-006",
+          "EV-007"
+        ],
+        "does_not_prove": [
+          "用户现场具体DOM、实际动作概率与运行构建仍不由此证明"
+        ],
+        "consumers": [
+          "causal_chain.EDGE-001",
+          "repair_handoff",
+          "red",
+          "green",
+          "audit"
+        ],
+        "challenge": "若只是概率正常跳过则不应修成失败；若红心已点赞或颜色冲突则不得点击；用已有保护用例挑战。",
+        "would_disprove": "正常概率skip被新逻辑记失败、已点赞被取消，或新回归不能到达同一目标执行/结果传播路径。"
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "H-001",
+        "status": "root-cause",
+        "claim_id": "CL-001",
+        "statement": "目标号识别与汇总将合法等价状态、尚未就绪和识别失败丢失为unknown/空/普通skip；target对这些错误只写日志而不返回失败，上层runner直接ok、目标CLI退出0，导致未完成的动作呈现为正常完成。",
+        "evidence_for_ids": [
+          "EV-001",
+          "EV-002",
+          "EV-003",
+          "EV-004",
+          "EV-005",
+          "EV-007"
+        ],
+        "evidence_against_ids": [],
+        "challenge": "同上，分别运行识别和结果传播RED。",
+        "would_disprove": "明确等价输入已识别且错误可被外层报告。"
+      },
+      {
+        "id": "H-002",
+        "status": "ruled-out",
+        "statement": "新回归失败仅由概率未命中或配置未保存造成。",
+        "evidence_for_ids": [],
+        "evidence_against_ids": [
+          "EV-006",
+          "EV-007"
+        ],
+        "challenge": "夹具给出确定动作状态与已加载配置，不依赖外部配置。",
+        "would_disprove": "夹具未进入真实target函数或改用非目标任务。"
+      }
+    ],
+    "directness_challenge": {
+      "challenge": "现场颜色/标题可能不同，不能根据截图猜测选择器；结果汇总也不能把正常概率跳过算失败。",
+      "would_disprove": "修复依赖未观测DOM的唯一假设，或未保留概率skip、红心/未知保护。",
+      "conclusion": "只扩展明确等价的颜色/用户名证据并保守处理不确定状态；本地失败汇总路径已由11项RED锁定。浏览器现场另作范围明确的验证。",
+      "evidence_ids": [
+        "EV-001",
+        "EV-003",
+        "EV-004",
+        "EV-006",
+        "EV-007"
+      ]
+    },
+    "causal_chain": {
+      "first_wrong_step": "目标识别/就绪的合法等价输入或失败被固定条件归为未知/空，后续又被当作普通跳过。",
+      "first_wrong_step_edge_id": "EDGE-001",
+      "fix_interruption_point": "修复目标识别条件并使未就绪/动作失败返回显式原因，经target、runner和目标任务退出通道保留失败。",
+      "edges": [
+        {
+          "id": "EDGE-001",
+          "from": "目标身份/心形等价状态或尚未加载",
+          "to": "目标识别返回未知/空或错误",
+          "relation": "固定身份与颜色表达、短暂就绪窗口导致识别/就绪信息丢失。",
+          "evidence_ids": [
+            "EV-001",
+            "EV-002",
+            "EV-006",
+            "EV-007"
+          ]
+        },
+        {
+          "id": "EDGE-002",
+          "from": "目标识别返回未知/空或错误",
+          "to": "target跳过动作但不返回失败",
+          "relation": "异常和未知状态只写skip日志，计数缺乏目标终态。",
+          "evidence_ids": [
+            "EV-003",
+            "EV-006",
+            "EV-007"
+          ]
+        },
+        {
+          "id": "EDGE-003",
+          "from": "target跳过动作但不返回失败",
+          "to": "外层统计后仍ok、任务退出0",
+          "relation": "runner和目标任务退出通道不消费目标错误。",
+          "evidence_ids": [
+            "EV-004",
+            "EV-005",
+            "EV-006",
+            "EV-007"
+          ]
+        }
+      ]
+    },
+    "contradictions": [],
+    "open_unknowns": [],
+    "repair_handoff": {
+      "readiness": "READY_FOR_DECISION",
+      "consumer": "$code-bugfix",
+      "root_cause_claim_id": "CL-001",
+      "repair_boundary": "仅目标身份/心形/内容就绪/关注确认与目标结果传播；共享core入口仅添加TikTok target_engagement任务专用分支。",
+      "regression_observable": "新11项回归同一对象RED转GREEN，原有未知/红心防点击、概率跳过、水位与FYP回归保持通过。",
+      "constraints": [
+        "不修改数据库schema、已有记录、水位和强制模式。",
+        "不新增重复点赞或评论提交。",
+        "不改变账号统计采集函数或其他平台行为。"
+      ],
+      "risk_decisions": []
+    }
+  },
+  "direct_lock_acceptance": {
+    "accepted": true,
+    "accepted_lock_sha256": "d7fb645ee4ac351a7da471115f779fa85bb79b0373af57be8aab670daae918f6",
+    "source_anchors_current": true,
+    "checked_at": "2026-12-04T11:27:15+08:00"
+  },
+  "repair_authorized": true,
+  "operational_risk": {
+    "cache_invalidation": false,
+    "version_bump": false,
+    "historical_recompute": false,
+    "migration": false,
+    "data_repair": false,
+    "destructive_change": false,
+    "rollout_change": false,
+    "external_call_increase": false
+  },
+  "decision": {
+    "action": "auto-implement",
+    "reason": "用户已授权；局部逻辑修复，保留外部调用和数据契约。",
+    "evidence_ids": [
+      "EV-008"
+    ],
+    "risk_approved": false
+  },
+  "red_green": {
+    "red": {
+      "command": ".runtime-build-venv/Scripts/python.exe -m unittest discover -s src -p test_tiktok_target_recognition_results_unit.py -v",
+      "result": "11 tests, 13 assertion failures, no fixture bootstrap errors",
+      "same_failure_object": true,
+      "same_causal_chain": true
+    },
+    "green": {
+      "command": ".runtime-build-venv/Scripts/python.exe -m unittest discover -s src -p test_tiktok_*unit.py -q",
+      "result": "93项通过。包括已识别中性心形/username subtitle、延迟控制/内容加载、关注回退防误判、多目标失败保留、正常概率/无新视频跳过、runner统计后失败保留和target-only退出失败；原未知红心与单次点击保护通过。仅本地证明，真实浏览器启动被WinError5/EPERM限制，未声称现场验收。",
+      "same_failure_object": true,
+      "same_causal_chain": true
+    }
+  },
+  "verification": [
+    {
+      "command": ".runtime-build-venv/Scripts/python.exe -m unittest discover -s src -p test_tiktok_*unit.py -q",
+      "passed": true,
+      "result": "93项TikTok单元回归通过，覆盖目标与FYP/认证/导航/运行结束。"
+    },
+    {
+      "command": "cd src; ../.runtime-build-venv/Scripts/python.exe -m unittest platforms.tiktok.test_publish_unit test_tiktok_runner_profile_collection_unit test_runtime_cli_profile_stats_unit test_assistant_events_unit -q",
+      "passed": true,
+      "result": "71项发布、采集、运行时和助手回归通过；未访问真实账号。"
+    },
+    {
+      "command": "node desktop/node_modules/typescript/bin/tsc --noEmit -p desktop/tsconfig.json",
+      "passed": true,
+      "result": "退出0；目标结果中文动作标签通过类型检查。"
+    },
+    {
+      "command": ".runtime-build-venv/Scripts/python.exe -m py_compile src/platforms/tiktok/target_page.py src/platforms/tiktok/engagement.py src/platforms/tiktok/target.py src/platforms/tiktok/runner.py src/core/runner.py src/test_tiktok_target_recognition_results_unit.py",
+      "passed": true,
+      "result": "编译检查通过。"
+    },
+    {
+      "command": "publication_exit_code isolated assertions for verified/pending_confirmation/failed and non-target FYP/Instagram",
+      "passed": true,
+      "result": "发布退出0/2/1保持；其他任务契约保持。"
+    },
+    {
+      "command": "git diff --check; git diff --exit-code -- src/core/runtime.py src/platforms/tiktok/fyp.py src/platforms/tiktok/actions.py src/profile_stats.py src/profile_activity.py",
+      "passed": true,
+      "result": "空白检查通过；schema/水位/数据写入函数、FYP动作与账号采集算法均无改动。"
+    }
+  ],
+  "changed_files": [
+    {
+      "path": "src/platforms/tiktok/target_page.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "用户名subtitle候选及识别心形的颜色表示兼容；保留颜色冲突和未知状态的禁止点击。",
+      "content_sha256": "01aee078a496d562f6a200771ba6608675caebe276273f17a40d3a2855b76862"
+    },
+    {
+      "path": "src/platforms/tiktok/engagement.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "有界等候控件挂载/视频内容，显式空态/验证/不可用/超时；关注观察稳定结果与回退；单次点击机制保留。",
+      "content_sha256": "26778e579345230e8133f3f1749d11f6bde851824b7698851238d1eb85f3d893"
+    },
+    {
+      "path": "src/platforms/tiktok/target.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "每个目标单独记录计数/失败原因/最终结果；识别失败、动作失败不再混同正常概率跳过；水位逻辑不变。",
+      "content_sha256": "9c12b22ce32fdbdb2b4089bcf019232c584e9f97fa0b5dff2821284b001ed662"
+    },
+    {
+      "path": "src/platforms/tiktok/runner.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "目标结果和错误保留到session，统计采集不覆盖失败；FYP分支保持原逻辑。",
+      "content_sha256": "53d34a68a9e75b9b0053e6266439f43f50959dbb164f91282e674feb67eae953"
+    },
+    {
+      "path": "src/core/runner.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "仅为TikTok target_engagement增加目标汇总文本和失败退出状态，其他任务入口保持兼容。",
+      "content_sha256": "b725c7dfc39b4088f5c5731c783930ad8df66cc1be16a060923e8c219452f781"
+    },
+    {
+      "path": "desktop/src/platforms/tiktok/pages/ExecutionRecordPage.tsx",
+      "trace_to_claim_id": "CL-001",
+      "summary": "为新增target_result动作提供中文显示名称。",
+      "content_sha256": "4cf57e666e70cf3ab9e626f831ccda66d1b2b80a6157f9796016dea188343e78"
+    },
+    {
+      "path": "src/test_tiktok_target_recognition_results_unit.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "新增20项同链识别/加载/状态/汇总/隔离回归，含原11项RED。",
+      "content_sha256": "4f4f2c86bcede0210d13ba193e54fd735b30b532acde5e8a2389a8377fc7deb4"
+    },
+    {
+      "path": "src/test_tiktok_target_engagement_unit.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "补全新增状态检查的夹具；无卡片非明确空态改为超时；关注成功夹具覆盖稳定观察窗口。",
+      "content_sha256": "bab0d06e98359ace767908ec830382b4a8d1af969887b3d123a1e3bf9fe04049"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__platforms__tiktok__target_page.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "不可变修复前诊断/RED基线，不进入产品运行路径。"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__platforms__tiktok__engagement.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "不可变修复前诊断/RED基线，不进入产品运行路径。"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__platforms__tiktok__target.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "不可变修复前诊断/RED基线，不进入产品运行路径。"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__platforms__tiktok__runner.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "不可变修复前诊断/RED基线，不进入产品运行路径。"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__core__runner.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "不可变修复前诊断/RED基线，不进入产品运行路径。"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-recognition-summary-20261204/baseline-src__test_tiktok_target_recognition_results_unit.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "不可变修复前诊断/RED基线，不进入产品运行路径。"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-recognition-summary-20261204/bugfix-state.json",
+      "trace_to_claim_id": "CL-001",
+      "summary": "本次直接证据、授权、RED/GREEN、验证和审计状态。"
+    }
+  ],
+  "gates": {
+    "direct_evidence_accepted": true,
+    "decision_closed": true,
+    "regression_closed": true,
+    "repair_closed": true,
+    "verification_closed": true,
+    "audit_closed": true
+  },
+  "blockers": []
+}

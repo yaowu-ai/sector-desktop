@@ -184,6 +184,15 @@ def initialize_db_schema(conn):
         )
     """)
     conn.execute("""
+        CREATE TABLE IF NOT EXISTS target_video_progress (
+            platform TEXT NOT NULL, our_account TEXT NOT NULL, handle TEXT NOT NULL,
+            video_id TEXT NOT NULL, like_status TEXT, comment_status TEXT,
+            liked INTEGER NOT NULL DEFAULT 0, commented INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT, ts TEXT NOT NULL,
+            PRIMARY KEY (platform, our_account, handle, video_id)
+        )
+    """)
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS scheduler_job_runs (
             job_id TEXT PRIMARY KEY,
             platform TEXT NOT NULL,
@@ -468,20 +477,114 @@ def get_target_watermark(conn, platform, account_id, handle):
 
 def record_target_engagement(conn, platform, account_id, handle, video_id, liked, commented):
     platform = require_platform(platform)
+    now = datetime.now().isoformat()
+    key = (platform, account_id, handle, str(video_id))
+    if platform != "tiktok":
+        conn.execute(
+            "INSERT OR REPLACE INTO target_engagements "
+            "(platform,our_account,handle,video_id,liked,commented,ts) VALUES (?,?,?,?,?,?,?)",
+            (*key, int(liked), int(commented), now),
+        )
+        conn.commit()
+        return
+    # Old databases gained platform via ALTER TABLE; their original PK omits it.
+    # Updating first preserves their keys and existing successful action facts.
+    updated = conn.execute(
+        "UPDATE target_engagements SET liked=MAX(COALESCE(liked,0),?), "
+        "commented=MAX(COALESCE(commented,0),?),ts=? "
+        "WHERE platform=? AND our_account=? AND handle=? AND video_id=?",
+        (int(liked), int(commented), now, *key),
+    )
+    if updated.rowcount == 0:
+        conn.execute(
+            "INSERT OR REPLACE INTO target_engagements "
+            "(platform,our_account,handle,video_id,liked,commented,ts) VALUES (?,?,?,?,?,?,?)",
+            (*key, int(liked), int(commented), now),
+        )
+    conn.commit()
+
+
+def get_target_progress(conn, platform, account_id, handle, video_id):
+    key = (require_platform(platform), account_id, handle, str(video_id))
+    row = conn.execute(
+        "SELECT like_status,comment_status,liked,commented FROM target_video_progress "
+        "WHERE platform=? AND our_account=? AND handle=? AND video_id=?", key,
+    ).fetchone()
+    if row:
+        return dict(zip(("like_status", "comment_status", "liked", "commented"), row))
+    legacy = conn.execute(
+        "SELECT liked,commented FROM target_engagements "
+        "WHERE platform=? AND our_account=? AND handle=? AND video_id=?", key,
+    ).fetchone()
+    if legacy:
+        # A legacy false comment flag cannot establish whether submission happened.
+        return {"like_status": "success" if legacy[0] else "failed",
+                "comment_status": "success" if legacy[1] else "unknown",
+                "liked": bool(legacy[0]), "commented": bool(legacy[1])}
+    return {}
+
+
+def save_target_progress(conn, platform, account_id, handle, video_id, progress, error=""):
+    """Save the current snapshot; a confirmed like reversion can clear its flag."""
     conn.execute(
-        "INSERT OR REPLACE INTO target_engagements "
-        "(platform, our_account, handle, video_id, liked, commented, ts) VALUES (?,?,?,?,?,?,?)",
-        (
-            platform,
-            account_id,
-            handle,
-            str(video_id),
-            int(liked),
-            int(commented),
-            datetime.now().isoformat(),
-        ),
+        "INSERT INTO target_video_progress "
+        "(platform,our_account,handle,video_id,like_status,comment_status,liked,commented,last_error,ts) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(platform,our_account,handle,video_id) DO UPDATE SET "
+        "like_status=excluded.like_status, comment_status=excluded.comment_status, "
+        "liked=excluded.liked, "
+        "commented=MAX(target_video_progress.commented,excluded.commented), "
+        "last_error=excluded.last_error,ts=excluded.ts",
+        (require_platform(platform), account_id, handle, str(video_id),
+         progress.get("like_status"), progress.get("comment_status"),
+         int(bool(progress.get("liked"))), int(bool(progress.get("commented"))),
+         redact_runtime_text(error), datetime.now().isoformat()),
     )
     conn.commit()
+
+
+def clear_target_progress(conn, platform, account_id, handle, video_id):
+    conn.execute(
+        "DELETE FROM target_video_progress WHERE platform=? AND our_account=? AND handle=? AND video_id=?",
+        (require_platform(platform), account_id, handle, str(video_id)),
+    )
+    conn.commit()
+
+
+def get_target_retry_videos(conn, platform, account_id, handle, limit=60):
+    """Pending work plus bounded, explicitly failed legacy runs; never all false flags."""
+    platform = require_platform(platform)
+    pending = [str(row[0]) for row in conn.execute(
+        "SELECT video_id FROM target_video_progress WHERE platform=? AND our_account=? AND handle=? "
+        "ORDER BY ts,video_id LIMIT ?", (platform, account_id, handle, limit),
+    ) if str(row[0]).isdigit()]
+    prefix = f"{handle}/"
+    rows = conn.execute(
+        "SELECT status,detail,ts FROM action_log WHERE platform=? AND account_id=? "
+        "AND action='target_engage' AND substr(detail,1,?)=? ORDER BY id DESC LIMIT 200",
+        (platform, account_id, len(prefix), prefix),
+    ).fetchall()
+    seen = set()
+    for status, detail, ts in rows:
+        match = re.match(r"(\d+)(?=[:\s]|$)", (detail or "")[len(prefix):])
+        if not match or match.group(1) in seen:
+            continue
+        video_id = match.group(1)
+        seen.add(video_id)
+        if status not in {"fail", "error"} or video_id in pending:
+            continue
+        historical = conn.execute(
+            "SELECT ts FROM target_engagements WHERE platform=? AND our_account=? AND handle=? AND video_id=?",
+            (platform, account_id, handle, video_id),
+        ).fetchone()
+        # Generic exceptions with no saved row may have happened after submission.
+        # Recover those only when new durable progress exists, not by guessing.
+        if historical and (not historical[0] or not ts or historical[0] <= ts):
+            pending.append(video_id)
+        elif not historical and "video_open_failed" in (detail or ""):
+            pending.append(video_id)
+        if len(pending) >= limit:
+            break
+    return pending[:limit]
 
 
 def record_fyp_video_view(conn, platform, account_id, record):

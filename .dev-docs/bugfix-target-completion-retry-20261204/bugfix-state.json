@@ -1,0 +1,511 @@
+{
+  "version": 3,
+  "mode": "code-bugfix",
+  "diagnosis_source": "direct-repository-evidence",
+  "active": false,
+  "phase": "terminal",
+  "terminal_state": "PASS",
+  "repository_root": "E:\\YAOWU\\yangHao\\account-matrix",
+  "direct_evidence_lock": {
+    "schema_version": 1,
+    "kind": "direct-evidence-lock",
+    "producer": "code-bugfix",
+    "lock_id": "target-completion-retry-20261204",
+    "status": "DIRECT_EVIDENCE_LOCKED",
+    "locked_at": "2026-12-04T13:19:30+08:00",
+    "source_context": {
+      "analysis_class": "non-trivial",
+      "trivial_basis": null,
+      "investigation_boundary": "本地目标任务动作结算、完成水位、跨运行重试、控制诊断与一次导航恢复；不修改AI服务和其他任务",
+      "repository_root": "E:\\YAOWU\\yangHao\\account-matrix",
+      "code_revision": "58d05fff43fe1260ae06dbe1119188170e230baa",
+      "providers_used": [
+        "repository",
+        "local-command",
+        "user"
+      ],
+      "external_evidence_required": false,
+      "context7": {
+        "status": "N/A",
+        "reason": "使用仓库现有SQLite表初始化、事务和目标动作API；不依赖新库契约；诊断只记录实际返回属性，导航复用当前ready检查。"
+      },
+      "deepwiki": {
+        "status": "N/A",
+        "reason": "单独保存待完成状态与完成历史的所有者仍是本地runtime，无队列/服务/外部架构新增。"
+      }
+    },
+    "failure_object": {
+      "trigger_input": "目标视频打开后点赞未知或评论失败，或视频导航失败，之后再次运行",
+      "state_environment": "仓库函数、合成页面及内存SQLite；包含已有明确失败的历史记录",
+      "failing_signal": "失败视频仍进入最大watermark并被筛掉，缺少动作快照、导航无一次恢复",
+      "expected_behavior": {
+        "statement": "仅全部已启用动作结算后写完成水位；保留成功/概率跳过状态；失败可重试但不重复成功评论，提交不确定的评论不盲目重发；历史false不代表都要重新执行。",
+        "authority_evidence_ids": [
+          "EV-005",
+          "EV-007"
+        ]
+      },
+      "actual_behavior": "新回归直接观察水位103而期望None；再次运行不会选择该失败视频。",
+      "affected_boundary": "runtime目标完成/未完成事实 -> target选择/结算 -> engagement动作与导航",
+      "nearby_objects_not_accepted": [
+        "不根据截图猜测DOM修选择器",
+        "不重置水位，不清理历史，不增加强制模式",
+        "不把原False flags都当明确失败",
+        "AI评论服务错误排除"
+      ]
+    },
+    "evidence": [
+      {
+        "id": "EV-001",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "src/core/runtime.py",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__core__runtime.py",
+          "ref": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__core__runtime.py:1",
+          "content_sha256": "38ea7aa245e32976f26d15fd4b8fd592a200226bf4d8f0065c42f7a3b3dcffeb"
+        },
+        "captured_at": "2026-12-04T13:19:30+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "修复前完成记录、水位、部分动作结果、导航和诊断本地路径"
+        ],
+        "does_not_prove": [
+          "不证明现场DOM颜色或网络错误底层原因"
+        ]
+      },
+      {
+        "id": "EV-002",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "src/platforms/tiktok/target.py",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__platforms__tiktok__target.py",
+          "ref": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__platforms__tiktok__target.py:1",
+          "content_sha256": "9c12b22ce32fdbdb2b4089bcf019232c584e9f97fa0b5dff2821284b001ed662"
+        },
+        "captured_at": "2026-12-04T13:19:30+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "修复前完成记录、水位、部分动作结果、导航和诊断本地路径"
+        ],
+        "does_not_prove": [
+          "不证明现场DOM颜色或网络错误底层原因"
+        ]
+      },
+      {
+        "id": "EV-003",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "src/platforms/tiktok/engagement.py",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__platforms__tiktok__engagement.py",
+          "ref": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__platforms__tiktok__engagement.py:1",
+          "content_sha256": "26778e579345230e8133f3f1749d11f6bde851824b7698851238d1eb85f3d893"
+        },
+        "captured_at": "2026-12-04T13:19:30+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "修复前完成记录、水位、部分动作结果、导航和诊断本地路径"
+        ],
+        "does_not_prove": [
+          "不证明现场DOM颜色或网络错误底层原因"
+        ]
+      },
+      {
+        "id": "EV-004",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "src/platforms/tiktok/target_page.py",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__platforms__tiktok__target_page.py",
+          "ref": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__platforms__tiktok__target_page.py:1",
+          "content_sha256": "01aee078a496d562f6a200771ba6608675caebe276273f17a40d3a2855b76862"
+        },
+        "captured_at": "2026-12-04T13:19:30+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "修复前完成记录、水位、部分动作结果、导航和诊断本地路径"
+        ],
+        "does_not_prove": [
+          "不证明现场DOM颜色或网络错误底层原因"
+        ]
+      },
+      {
+        "id": "EV-005",
+        "kind": "test",
+        "provider": "repository",
+        "summary": "src/test_tiktok_target_retry_unit.py",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__test_tiktok_target_retry_unit.py",
+          "ref": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__test_tiktok_target_retry_unit.py:1",
+          "content_sha256": "3b15890db3eb0d4875226fc6f1491629f519bdcc90ef5d06af08e2fcdc3bcd92"
+        },
+        "captured_at": "2026-12-04T13:19:30+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "修复前完成记录、水位、部分动作结果、导航和诊断本地路径"
+        ],
+        "does_not_prove": [
+          "不证明现场DOM颜色或网络错误底层原因"
+        ]
+      },
+      {
+        "id": "EV-006",
+        "kind": "reproduction",
+        "provider": "local-command",
+        "summary": "新11项回归中，6项失败、3项缺少新增进度接口，2项兼容行为通过；动作失败后水位仍为103且历史明确失败不再尝试。",
+        "source_anchor": {
+          "type": "command",
+          "ref": ".runtime-build-venv/Scripts/python.exe -m unittest discover -s src -p test_tiktok_target_retry_unit.py -v; exit1"
+        },
+        "captured_at": "2026-12-04T13:19:30+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "完成水位提前写入、重试丢失、导航缺少一次恢复、未知控制缺少属性证据"
+        ],
+        "does_not_prove": [
+          "不是现场浏览器复现"
+        ]
+      },
+      {
+        "id": "EV-007",
+        "kind": "user",
+        "provider": "user",
+        "summary": "用户要求按建议修复动作诊断、失败不推进水位、成功动作不重复、一次导航恢复；不加强制互动、不处理AI服务配置。实现需要独立保存未完成进度，采用新增目标专用表，不删除/重置历史记录；只有明确失败日志才恢复旧失败候选。",
+        "source_anchor": {
+          "type": "user-statement",
+          "ref": "当前请求：那么先按照你的建议修复一下，先不加强制互动；承接上一轮具体修复建议"
+        },
+        "captured_at": "2026-12-04T13:19:30+08:00",
+        "scope": "supporting",
+        "same_failure_object": false,
+        "same_causal_chain": false,
+        "redacted": true,
+        "proves": [
+          "修复授权与期望行为，包括必要的本地持久化兼容实现"
+        ],
+        "does_not_prove": [
+          "用户指令不证明代码根因"
+        ]
+      }
+    ],
+    "equivalent_reproduction_reason": "真实目标函数和SQLite完整执行失败/重试链；动作的返回结果受控，直接证明首次完成写入过早与次次过滤，并测试重复动作与未知提交保护。",
+    "claims": [
+      {
+        "id": "CL-001",
+        "status": "root-cause",
+        "statement": "target在动作仍failed/unknown时就写target_engagements，get_target_watermark把该行计入max；同时没有独立未完成状态保存成功动作，导致失败视频被水位永久过滤，简单重跑又会丢失已成功评论的去重依据。",
+        "evidence_ids": [
+          "EV-001",
+          "EV-002",
+          "EV-003",
+          "EV-004",
+          "EV-005",
+          "EV-006"
+        ],
+        "does_not_prove": [
+          "现场控件具体DOM和网络中断原因未锁定，不在本轮臆测修改"
+        ],
+        "consumers": [
+          "causal_chain.EDGE-001",
+          "repair_handoff",
+          "red",
+          "green",
+          "audit"
+        ],
+        "challenge": "是否正常概率跳过也应重试？夹具要求这类明确决定仍完成；历史假值是否都失败？反例要求不重刷。",
+        "would_disprove": "正常跳过不能推进水位、已有成功评论重复提交，或明确失败仍被过滤。"
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "H-001",
+        "status": "root-cause",
+        "claim_id": "CL-001",
+        "statement": "target在动作仍failed/unknown时就写target_engagements，get_target_watermark把该行计入max；同时没有独立未完成状态保存成功动作，导致失败视频被水位永久过滤，简单重跑又会丢失已成功评论的去重依据。",
+        "evidence_for_ids": [
+          "EV-001",
+          "EV-002",
+          "EV-003",
+          "EV-006"
+        ],
+        "evidence_against_ids": [],
+        "challenge": "失败后再次运行并改变最近视频列表。",
+        "would_disprove": "失败未进入完成记录且有持久待处理状态。"
+      },
+      {
+        "id": "H-002",
+        "status": "ruled-out",
+        "statement": "仅概率未命中造成失败水位问题，无需区分动作失败。",
+        "evidence_for_ids": [],
+        "evidence_against_ids": [
+          "EV-005",
+          "EV-006"
+        ],
+        "challenge": "确定state_unknown和comment failed结果仍写完成行；正常概率skip反例通过。",
+        "would_disprove": "夹具没有执行真实target水位写入。"
+      }
+    ],
+    "directness_challenge": {
+      "challenge": "取消完成写入本身不足以保证跨进程重试，不记录部分成功会重复评论；未知提交也不能当作明确失败重试。",
+      "would_disprove": "进度不持久、迁移丢历史、评论不确定被自动重发、正常概率跳过重选。",
+      "conclusion": "新增最小目标专用进度事实、原表只存完成事实；保存成功动作及概率决定；未知评论持久化并禁止自动重发；有明确失败日志才兼容旧故障行。",
+      "evidence_ids": [
+        "EV-001",
+        "EV-002",
+        "EV-003",
+        "EV-005",
+        "EV-006"
+      ]
+    },
+    "causal_chain": {
+      "first_wrong_step": "仅检查opened就把视频写入完成历史，未等待动作明确结算。",
+      "first_wrong_step_edge_id": "EDGE-001",
+      "fix_interruption_point": "完成写入改为动作与关注均结算；未完成进度独立持久化并优先重试，复用已成功动作。",
+      "edges": [
+        {
+          "id": "EDGE-001",
+          "from": "视频打开但动作failed/unknown",
+          "to": "视频提前写入target_engagements",
+          "relation": "原写入未受动作终态约束。",
+          "evidence_ids": [
+            "EV-001",
+            "EV-002",
+            "EV-005",
+            "EV-006"
+          ]
+        },
+        {
+          "id": "EDGE-002",
+          "from": "视频提前写入target_engagements",
+          "to": "最大watermark包含失败视频",
+          "relation": "watermark读所有完成行max，无动作结果过滤。",
+          "evidence_ids": [
+            "EV-001",
+            "EV-002",
+            "EV-006"
+          ]
+        },
+        {
+          "id": "EDGE-003",
+          "from": "最大watermark包含失败视频",
+          "to": "再次运行过滤该视频且无法保存部分动作重试事实",
+          "relation": "候选仅大于watermark，调用无progress状态。",
+          "evidence_ids": [
+            "EV-002",
+            "EV-003",
+            "EV-005",
+            "EV-006"
+          ]
+        }
+      ]
+    },
+    "contradictions": [],
+    "open_unknowns": [],
+    "repair_handoff": {
+      "readiness": "READY_FOR_DECISION",
+      "consumer": "$code-bugfix",
+      "root_cause_claim_id": "CL-001",
+      "repair_boundary": "仅本地目标进度表及helper、target完成/重试选择、动作状态/诊断及视频一次导航恢复；保留其他任务和AI生成配置。",
+      "regression_observable": "失败不推进完成水位；持久进度跨运行优先重试并保留成功；明确旧失败可恢复、普通旧False不重刷；导航最多两次且不重复提交动作。",
+      "constraints": [
+        "追加目标专用schema，不删除/改写历史或重置水位。",
+        "评论unknown不自动重发；AI生成服务不改。",
+        "前轮未提交修改保留。"
+      ],
+      "risk_decisions": []
+    }
+  },
+  "direct_lock_acceptance": {
+    "accepted": true,
+    "accepted_lock_sha256": "3f771bf711458cae9807cb2652e0e80dbc4e0ac007add8667c88870ca1094181",
+    "source_anchors_current": true,
+    "checked_at": "2026-12-04T13:19:49+08:00"
+  },
+  "repair_authorized": true,
+  "operational_risk": {
+    "cache_invalidation": false,
+    "version_bump": false,
+    "historical_recompute": false,
+    "migration": true,
+    "data_repair": false,
+    "destructive_change": false,
+    "rollout_change": false,
+    "external_call_increase": true
+  },
+  "decision": {
+    "action": "auto-implement",
+    "reason": "用户已授权上述失败重试修复；只编写追加目标进度schema，真实业务库不在本轮修改；一次导航重试及再次处理明确失败属于已要求行为。",
+    "evidence_ids": [
+      "EV-007"
+    ],
+    "risk_approved": true,
+    "resolved_lock_risk_ids": []
+  },
+  "red_green": {
+    "red": {
+      "command": ".runtime-build-venv/Scripts/python.exe -m unittest discover -s src -p test_tiktok_target_retry_unit.py -v",
+      "result": "11 tests: 6 failures and 3 expected missing-progress-interface errors, 2 compatibility tests pass",
+      "same_failure_object": true,
+      "same_causal_chain": true
+    },
+    "green": {
+      "command": ".runtime-build-venv/Scripts/python.exe -m unittest discover -s src -p test_tiktok_*unit.py -q",
+      "result": "119项通过，包含新增26项目标重试、真实comment函数到SQLite的跨运行去重、提交前unknown持久化、旧schema兼容、近期明确历史失败恢复和其他平台隔离。原11项RED转GREEN。未进行真实TikTok浏览器验收。",
+      "same_failure_object": true,
+      "same_causal_chain": true
+    }
+  },
+  "verification": [
+    {
+      "command": ".runtime-build-venv/Scripts/python.exe -m unittest discover -s src -p test_tiktok_*unit.py -q",
+      "passed": true,
+      "result": "119项通过，涵盖本轮26项及前轮控件识别/汇总/防重复点击回归。"
+    },
+    {
+      "command": "unittest: platforms.tiktok.test_publish_unit,test_tiktok_runner_profile_collection_unit,test_runtime_cli_profile_stats_unit,test_assistant_events_unit,test_scheduler_sqlite_unit,test_profile_snapshot_runtime_unit,test_runtime_stdio_unit,test_profile_stats_unit,test_log_retention_unit; writable workspace mkdtemp adapter",
+      "passed": true,
+      "result": "103项通过。原运行4项在临时目录创建/SQLite文件打开阶段遭WinError5，使用正常权限的工作区临时目录创建器后全部通过；未修改这些测试或业务代码、未跳过断言。3个原空临时目录无法删除，未更改其ACL。"
+    },
+    {
+      "command": "node desktop/node_modules/typescript/bin/tsc --noEmit -p desktop/tsconfig.json",
+      "passed": true,
+      "result": "退出0，目标待完成标签通过类型检查。"
+    },
+    {
+      "command": ".runtime-build-venv/Scripts/python.exe -m py_compile src/core/runtime.py src/platforms/tiktok/target.py src/platforms/tiktok/engagement.py src/platforms/tiktok/target_page.py src/test_tiktok_target_retry_unit.py",
+      "passed": true,
+      "result": "退出0。"
+    },
+    {
+      "command": "git diff --check; diagnosis baseline SHA256 check",
+      "passed": true,
+      "result": "空白检查与全部修复前证据锚点校验通过。"
+    }
+  ],
+  "changed_files": [
+    {
+      "path": "src/core/runtime.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "新增目标专用未完成进度表、读写/清理和有界明确失败恢复；完成写入保留已成功事实且兼容旧主键；其他平台写入行为保留。",
+      "content_sha256": "a4fa77255c687183778e7b39cc5d3e43970b728170a6a7a6187b184e99309e45"
+    },
+    {
+      "path": "src/platforms/tiktok/target.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "未完成候选优先、动作checkpoint、明确终态后才写完成水位；失败阻止同目标较新视频覆盖缺口，继续其他目标；新增可复制动作/导航诊断。",
+      "content_sha256": "ade9489bb6cb0f546bbf4685ce0fed2efc4b287eafe4613ac20bc4d320ee22ef"
+    },
+    {
+      "path": "src/platforms/tiktok/engagement.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "成功和概率决定可复用；评论提交前持久unknown，未确认不重发；视频导航最多一次恢复并检查迟到页面；未知控制附真实快照。",
+      "content_sha256": "03e82ccb22428a3778d8f4ba7b5bef61d92ddb9a2cef53e95a6138acd1fdd4da"
+    },
+    {
+      "path": "src/platforms/tiktok/target_page.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "复用实际控件快照输出有限属性与URL；导航诊断保留请求/实际URL和错误类型；不猜测现场颜色或移除安全保护。",
+      "content_sha256": "97a5684fe5cb87b4ac4bb8c36549ee8b91fdf089faf73b49fa7a165eaca8e0b1"
+    },
+    {
+      "path": "desktop/src/platforms/tiktok/pages/ExecutionRecordPage.tsx",
+      "trace_to_claim_id": "CL-001",
+      "summary": "目标待完成动作名称；未新增强制模式入口。",
+      "content_sha256": "278d91b91082e9598e49ca69ef230d95a7ee705d38aa0f587f309f8cd293afe3"
+    },
+    {
+      "path": "src/test_tiktok_target_retry_unit.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "本轮26项针对失败水位、跨运行成功去重、提交不确定、概率决定、导航界限、历史失败恢复、旧schema和平台隔离的回归。",
+      "content_sha256": "e46c40d4c5ed9f8e977df06d2c9f55d5b5d6350bbd52d8cb231cbc48e90a29b8"
+    },
+    {
+      "path": "src/test_tiktok_target_engagement_unit.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "关注夹具兼容新增可选诊断参数；原动作顺序断言保留。",
+      "content_sha256": "42288ddaa349a3d16a064f8c73cd8e08d979b3fbfba4311005644686da89e910"
+    },
+    {
+      "path": "src/test_tiktok_target_like_confirmation_unit.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "点赞回退从完成行改为未完成行断言，保留实际单次点击诊断断言。",
+      "content_sha256": "6fc3d61fdbc0442cdc79374d161fc7d49b4b14546d937fbfa3241c1c7e849c0a"
+    },
+    {
+      "path": "src/test_tiktok_target_like_persistence_unit.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "评论回退夹具兼容诊断/提交checkpoint参数；原不可重复点击断言保留。",
+      "content_sha256": "c7326412268d71d344ae663a3dc914436901cc0d2305a91aff09754bb4292d75"
+    },
+    {
+      "path": "src/test_tiktok_target_recognition_results_unit.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "识别失败不再推进完成水位，成功评论存于未完成进度；原汇总错误断言保留。",
+      "content_sha256": "c5a2b438b907e04a13eb183960a4047e36eb6c9061ec49b6534484e37064729b"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__core__runtime.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "不可变修复前源码或RED回归基线，不进入产品运行路径。"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__platforms__tiktok__target.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "不可变修复前源码或RED回归基线，不进入产品运行路径。"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__platforms__tiktok__engagement.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "不可变修复前源码或RED回归基线，不进入产品运行路径。"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__platforms__tiktok__target_page.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "不可变修复前源码或RED回归基线，不进入产品运行路径。"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-completion-retry-20261204/baseline-src__test_tiktok_target_retry_unit.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "不可变修复前源码或RED回归基线，不进入产品运行路径。"
+    },
+    {
+      "path": ".dev-docs/bugfix-target-completion-retry-20261204/bugfix-state.json",
+      "trace_to_claim_id": "CL-001",
+      "summary": "本轮直接证据、授权、RED/GREEN、验证和审计状态；保留前轮工作区修改。"
+    }
+  ],
+  "gates": {
+    "direct_evidence_accepted": true,
+    "decision_closed": true,
+    "regression_closed": true,
+    "repair_closed": true,
+    "verification_closed": true,
+    "audit_closed": true
+  },
+  "blockers": []
+}

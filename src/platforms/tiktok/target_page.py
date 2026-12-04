@@ -47,7 +47,7 @@ def unique_visible(locator):
 def profile_title(page, handle):
     if not target_url_matches(page.url, handle):
         return None
-    titles = page.locator('[data-e2e="user-title"], h1, h2')
+    titles = page.locator('[data-e2e="user-title"], [data-e2e="user-subtitle"], h1, h2')
     expected = str(handle).strip().lstrip("@").casefold()
     for title in visible_items(titles, limit=8):
         if title.inner_text(timeout=500).strip().lstrip("@").casefold() == expected:
@@ -147,9 +147,51 @@ def observe_target_like_events(control):
     }""")
 
 
-def toggle_state(button, kind):
-    """Return True/False/None; unreadable or conflicting state never permits a click."""
-    snapshot = button.evaluate("""el => {
+def _heart_fill_state(value):
+    """Classify an identified heart; unfamiliar/chromatic colours stay unknown."""
+    value = str(value).strip().lower()
+    if value in {"none", "transparent"}:
+        return "empty"
+    compact = re.sub(r"\s+", "", value)
+    try:
+        if re.fullmatch(r"#[0-9a-f]{6}", compact):
+            channels = [int(compact[i:i + 2], 16) for i in (1, 3, 5)]
+            alpha = 1.0
+        elif re.fullmatch(r"rgba?\([\d.,]+\)", compact):
+            parts = compact[compact.index("(") + 1:-1].split(",")
+            if len(parts) not in (3, 4):
+                return "unknown"
+            channels = [float(part) for part in parts[:3]]
+            alpha = float(parts[3]) if len(parts) == 4 else 1.0
+        elif value.startswith("color(srgb ") and value.endswith(")"):
+            parts = value[len("color(srgb "):-1].split("/")
+            channels = [float(part) * 255 for part in parts[0].split()]
+            alpha = float(parts[1]) if len(parts) == 2 else 1.0
+            if len(parts) > 2 or len(channels) != 3:
+                return "unknown"
+        else:
+            return "unknown"
+        if not all(0 <= channel <= 255 for channel in channels) or not 0 <= alpha <= 1:
+            return "unknown"
+        if alpha == 0:
+            return "empty"
+        if tuple(round(channel) for channel in channels) in {(254, 44, 85), (255, 44, 85), (255, 59, 92)}:
+            return "liked"
+        # TikTok's compound icon includes its dark base alongside a white heart.
+        # This layer is neutral evidence: it must not override explicit ARIA state,
+        # and cannot establish an unliked heart when ARIA state is absent.
+        if tuple(round(channel) for channel in channels) == (22, 24, 35):
+            return "neutral"
+        # Only light neutral colours qualify, never a new pink/red theme colour.
+        if min(channels) >= 200 and max(channels) - min(channels) <= 1:
+            return "unliked"
+    except (ValueError, OverflowError):
+        pass
+    return "unknown"
+
+
+def _control_snapshot(button):
+    return button.evaluate("""el => {
       const selector = '[data-e2e="like-icon"], [data-e2e="browse-like-icon"]';
       const heart = el.matches(selector) ? el : el.querySelector(selector);
       let heartNodes = heart ? Array.from(heart.querySelectorAll('path, use')) : [];
@@ -157,16 +199,49 @@ def toggle_state(button, kind):
       if (heart && !heartNodes.length)
         heartNodes = heart.matches('svg') ? [heart] : Array.from(heart.querySelectorAll('svg'));
       return {
+        tag: el.tagName,
+        role: el.getAttribute('role'),
         pressed: el.getAttribute('aria-pressed'),
         label: (el.getAttribute('aria-label') || '').trim(),
         text: (el.innerText || '').trim(),
         marker: el.getAttribute('data-e2e') || '',
         fills: Array.from(el.querySelectorAll('svg, svg path')).slice(0, 8)
-          .map(node => getComputedStyle(node).fill.toLowerCase().replace(/\\s/g, '')),
+          .map(node => getComputedStyle(node).fill.toLowerCase().trim()),
         heart_fills: heartNodes.slice(0, 8)
-          .map(node => getComputedStyle(node).fill.toLowerCase().replace(/\\s/g, ''))
+          .map(node => getComputedStyle(node).fill.toLowerCase().trim())
       };
     }""")
+
+
+def control_diagnostics(page, button):
+    """Bounded attributes, not page HTML or comment content."""
+    try:
+        url = str(page.url)[:500]
+    except Exception:
+        url = "unavailable"
+    details = {"url": url, "button_found": button is not None}
+    if button is None:
+        return details
+    try:
+        snapshot = _control_snapshot(button)
+        details.update({
+            "aria-label": str(snapshot.get("label") or "")[:120],
+            "aria-pressed": snapshot.get("pressed"),
+            "data-e2e": str(snapshot.get("marker") or "")[:100],
+            "text": str(snapshot.get("text") or "")[:120],
+            "tag": snapshot.get("tag"), "role": snapshot.get("role"),
+            "fills": snapshot.get("fills", [])[:8],
+            "heart_fills": snapshot.get("heart_fills", [])[:8],
+            "enabled": bool(button.is_enabled()),
+        })
+    except Exception as exc:
+        details["read_error"] = type(exc).__name__
+    return details
+
+
+def toggle_state(button, kind):
+    """Return True/False/None; unreadable or conflicting state never permits a click."""
+    snapshot = _control_snapshot(button)
     yes, no = False, False
     label = snapshot["label"].casefold()
     pressed = snapshot["pressed"]
@@ -176,18 +251,14 @@ def toggle_state(button, kind):
         yes |= bool(re.fullmatch(r"(unlike|remove like|取消点赞|取消讚|取消喜欢|取消喜歡)", label))
         # TikTok can keep the label "Like" after liking. It is a control name,
         # not sufficient evidence that another toggle is safe.
-        red_fills = {"rgb(254,44,85)", "rgb(255,44,85)", "rgb(255,59,92)",
-                     "#fe2c55", "#ff2c55", "#ff3b5c"}
-        white_fills = {"rgb(255,255,255)", "#ffffff"}
-        empty_fills = {"none", "rgba(0,0,0,0)"}
-        heart_fills = snapshot.get("heart_fills", [])
-        yes |= any(fill in red_fills for fill in list(snapshot["fills"]) + list(heart_fills))
+        heart_fills = [_heart_fill_state(fill) for fill in snapshot.get("heart_fills", [])]
+        yes |= "liked" in heart_fills or any(_heart_fill_state(fill) == "liked" for fill in snapshot["fills"])
         # Treat a new/animated colour format as unknown even if aria-pressed
         # still says false. This deliberately prevents toggling off a red heart.
-        if any(fill not in red_fills | white_fills | empty_fills for fill in heart_fills):
+        if "unknown" in heart_fills:
             return None
-        no |= bool(heart_fills) and all(fill in white_fills | empty_fills for fill in heart_fills) \
-            and any(fill in white_fills for fill in heart_fills)
+        no |= bool(heart_fills) and all(fill in {"unliked", "empty"} for fill in heart_fills) \
+            and "unliked" in heart_fills
     else:
         text = re.sub(r"[\s✓✔]+", "", snapshot["text"].casefold())
         values = {label, text}
@@ -238,19 +309,26 @@ def recover_target_page(page, handle, video_id=None):
         return False, "page_recovery_failed"
 
 
-def navigate_target_page(page, handle, video_id=None):
+def navigate_target_page(page, handle, video_id=None, *, diagnostics=None):
     url = f"https://www.tiktok.com/@{str(handle).strip().lstrip('@')}"
     if video_id is not None:
         url += f"/video/{video_id}"
+    if diagnostics is not None:
+        diagnostics["requested_url"] = url
     try:
         page.goto(url, wait_until="domcontentloaded", timeout=NAVIGATION_TIMEOUT_MS)
     except Exception as exc:
+        if diagnostics is not None:
+            diagnostics.update(error_type=type(exc).__name__, error=str(exc)[:400], actual_url=str(page.url)[:500])
         if not is_retryable_tiktok_navigation_error(exc):
             return False, "navigation_failed"
         # A timeout may already have committed the desired page. Inspect it first.
         if not target_url_matches(page.url, handle, video_id):
             return False, "navigation_failed"
-    return recover_target_page(page, handle, video_id)
+    result = recover_target_page(page, handle, video_id)
+    if diagnostics is not None:
+        diagnostics.update(actual_url=str(page.url)[:500], reason=result[1])
+    return result
 
 
 def video_link_id(href, handle):

@@ -178,7 +178,9 @@ class TargetLikeConfirmationTests(unittest.TestCase):
             counts = target.run_target_engagement(page, {"id": "acc"}, config, conn)
         self.assertEqual(counts["likes"], 0)
         self.assertEqual(counts["like_failures"], 1)
-        self.assertEqual(conn.execute("SELECT liked FROM target_engagements").fetchone()[0], 0)
+        self.assertIsNone(conn.execute("SELECT liked FROM target_engagements").fetchone())
+        self.assertIn(conn.execute("SELECT like_status FROM target_video_progress").fetchone()[0],
+                      ("failed", "unknown"))
         status, detail = conn.execute("SELECT status, detail FROM action_log WHERE action='target_like'").fetchone()
         self.assertEqual(status, "fail")
         self.assertIn("reason=state_reverted", detail)

@@ -11,7 +11,10 @@ ACCOUNT_GAP_SECONDS = (30, 120)
 
 
 def publication_exit_code(summaries):
-    """Only publishing changes CLI exit semantics; pending is explicitly distinct."""
+    """Keep task-specific exit contracts isolated from other platform tasks."""
+    if summaries and all(item.get('platform') == 'tiktok' and
+                         item.get('task_type') == 'target_engagement' for item in summaries):
+        return 1 if any(item.get('status') == 'error' for item in summaries) else 0
     if not summaries or not all(item.get('task_type') in {'publish','publish_verify'} for item in summaries):
         return 0
     if all(item.get('publish_status') == 'verified' for item in summaries):
@@ -92,6 +95,17 @@ def run(account_id=None, platform=None):
 
 
 def build_batch_message(summaries):
+    if summaries and all(item.get('platform') == 'tiktok' and
+                         item.get('task_type') == 'target_engagement' for item in summaries):
+        failed = sum(item.get('status') == 'error' for item in summaries)
+        skipped = sum(item.get('status') == 'skip' for item in summaries)
+        completed = len(summaries) - failed - skipped
+        title = f"星域 目标号互动: {completed}完成, {failed}失败, {skipped}跳过"
+        lines = [f"{item['account_id']}: {item.get('target_outcome', item['status'])} "
+                 f"{item.get('target_videos', 0)}v/{item.get('target_likes', 0)}L/"
+                 f"{item.get('target_comments', 0)}C/{item.get('target_follows', 0)}Fo "
+                 f"{item.get('error') or ''}" for item in summaries]
+        return title, "\n".join(lines)
     if summaries and all(item.get('task_type') in {'publish','publish_verify'} for item in summaries):
         verified = sum(item.get('publish_status') == 'verified' for item in summaries)
         pending = sum(item.get('publish_status') == 'pending_confirmation' for item in summaries)
