@@ -240,18 +240,25 @@ def run_target_engagement(page, account, config, conn):
             else:
                 log_action(conn, platform, account_id, "target_like", "skip",
                            f"{handle}/{video_id} reason={result.get('like_reason', 'not_attempted')}")
+            if like_failed:
+                session_log(f"{account_id} | TARGET LIKE | {redact_runtime_text(like_detail)}", platform)
             if result.get("comment_attempted") or comment_failed:
+                comment_detail = (
+                    f"{handle}/{video_id} status={comment_status} "
+                    f"diagnostics={json.dumps(result.get('comment_diagnostics') or {}, ensure_ascii=False)}"
+                )
                 log_action(
                     conn,
                     platform,
                     account_id,
                     "target_comment",
                     "ok" if result["commented"] else "fail",
-                    f"{handle}/{video_id} status={comment_status} "
-                    f"diagnostics={json.dumps(result.get('comment_diagnostics') or {}, ensure_ascii=False)}",
+                    comment_detail,
                 )
             else:
                 log_action(conn, platform, account_id, "target_comment", "skip", f"{handle}/{video_id}")
+            if comment_failed:
+                session_log(f"{account_id} | TARGET COMMENT | {redact_runtime_text(comment_detail)}", platform)
             log_action(
                 conn,
                 platform,
@@ -282,6 +289,9 @@ def run_target_engagement(page, account, config, conn):
         elif worked:
             item["status"] = "ok"
             item["reason"] = "completed"
+        if item["errors"]:
+            detail = redact_runtime_text(json.dumps(item, ensure_ascii=False))
+            session_log(f"{account_id} | TARGET ERROR | {detail}", platform)
         log_action(
             conn, platform, account_id, "target_result", item["status"],
             json.dumps(item, ensure_ascii=False),

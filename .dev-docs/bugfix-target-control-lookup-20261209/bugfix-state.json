@@ -1,0 +1,320 @@
+{
+  "version": 3,
+  "mode": "code-bugfix",
+  "diagnosis_source": "direct-repository-evidence",
+  "active": false,
+  "phase": "terminal",
+  "terminal_state": "PASS",
+  "repository_root": "E:\\YAOWU\\yangHao\\account-matrix",
+  "direct_evidence_lock": {
+    "schema_version": 1,
+    "kind": "direct-evidence-lock",
+    "producer": "code-bugfix",
+    "lock_id": "target-control-lookup-20261209",
+    "status": "DIRECT_EVIDENCE_LOCKED",
+    "locked_at": "2026-12-09T15:57:08+08:00",
+    "source_context": {
+      "analysis_class": "trivial",
+      "trivial_basis": "One unguarded synchronous resolve call deterministically propagates an injected read exception and skips the next ready result; only this local observation loop is repaired.",
+      "investigation_boundary": "Transient read failure during initial target control lookup; excludes remote TikTok behavior, content fetch timing policy, and click retries.",
+      "repository_root": "E:\\YAOWU\\yangHao\\account-matrix",
+      "code_revision": "12cf1a64e8aed984846233e10ce184e98528d729 plus previously authorized uncommitted comment retry change",
+      "providers_used": [
+        "repository",
+        "local-command"
+      ],
+      "external_evidence_required": false,
+      "context7": {
+        "status": "N/A",
+        "reason": "Pure local Python exception propagation, loop and existing repository tests; no API semantics changed."
+      },
+      "deepwiki": {
+        "status": "N/A",
+        "reason": "A single helper observation boundary; no architecture or external service facts needed."
+      }
+    },
+    "failure_object": {
+      "trigger_input": "Initial target-follow control resolution raises once before a second ready result.",
+      "state_environment": "Same target URL; local resolver read error; no action has been dispatched.",
+      "failing_signal": "TimeoutError escapes; resolve called once, waits zero.",
+      "expected_behavior": {
+        "statement": "Control mounting is observed with bounded repeated polls and no interaction; transient read unavailability should use the remaining polls; abort on navigation.",
+        "authority_evidence_ids": [
+          "EV-002"
+        ]
+      },
+      "actual_behavior": "The first exception aborts the waiting helper and follow operation.",
+      "affected_boundary": "engagement._wait_for_control initial resolution only.",
+      "nearby_objects_not_accepted": [
+        "Post-click follow reversion is separate.",
+        "Like state rollback and profile-content timeout are separate."
+      ]
+    },
+    "evidence": [
+      {
+        "id": "EV-001",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "_wait_for_control calls resolve without catching read failures; follow invokes it before any click.",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-control-lookup-20261209/baseline-src__platforms__tiktok__engagement.py",
+          "ref": ".dev-docs/bugfix-target-control-lookup-20261209/baseline-src__platforms__tiktok__engagement.py:88-155",
+          "content_sha256": "7df2d1a3a4ccd40b657285fe3138e4664b1be231636a362cc8885fe7db8f4af6"
+        },
+        "captured_at": "2026-12-09T15:57:08+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "_wait_for_control calls resolve without catching read failures; follow invokes it before any click."
+        ],
+        "does_not_prove": [
+          "Does not prove the underlying browser timeout cause or that any remote incident will disappear."
+        ]
+      },
+      {
+        "id": "EV-002",
+        "kind": "test",
+        "provider": "repository",
+        "summary": "Existing control-wait tests establish bounded observation retry, no click, and abort on navigation.",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-control-lookup-20261209/baseline-src__test_tiktok_target_recognition_results_unit.py",
+          "ref": ".dev-docs/bugfix-target-control-lookup-20261209/baseline-src__test_tiktok_target_recognition_results_unit.py:89-104",
+          "content_sha256": "c5a2b438b907e04a13eb183960a4047e36eb6c9061ec49b6534484e37064729b"
+        },
+        "captured_at": "2026-12-09T15:57:08+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "Existing control-wait tests establish bounded observation retry, no click, and abort on navigation."
+        ],
+        "does_not_prove": [
+          "Does not prove the underlying browser timeout cause or that any remote incident will disappear."
+        ]
+      },
+      {
+        "id": "EV-003",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "Initial follow resolver reads title inner_text and geometry with 500ms timeout.",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-control-lookup-20261209/baseline-src__platforms__tiktok__target_page.py",
+          "ref": ".dev-docs/bugfix-target-control-lookup-20261209/baseline-src__platforms__tiktok__target_page.py:47-78",
+          "content_sha256": "f3ca5559a2c325cddcd9b3f9f9b296f398eb8c489fded460706fefadc457fe7f"
+        },
+        "captured_at": "2026-12-09T15:57:08+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "Initial follow resolver reads title inner_text and geometry with 500ms timeout."
+        ],
+        "does_not_prove": [
+          "Does not prove the underlying browser timeout cause or that any remote incident will disappear."
+        ]
+      },
+      {
+        "id": "EV-004",
+        "kind": "reproduction",
+        "provider": "local-command",
+        "summary": "Mock resolver provides TimeoutError then a ready control; actual helper raises after first call with zero waits, never reading ready control.",
+        "source_anchor": {
+          "type": "command",
+          "ref": "Python -B stdin probe: MagicMock page at /@brand; resolve=MagicMock(side_effect=[TimeoutError(),control]); _wait_for_control raises TimeoutError; assert resolve.call_count==1 and page.wait_for_timeout not called."
+        },
+        "captured_at": "2026-12-09T15:57:08+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "Exact local missing-exception-boundary path reproduces deterministically."
+        ],
+        "does_not_prove": [
+          "No live TikTok operation was performed."
+        ]
+      }
+    ],
+    "equivalent_reproduction_reason": "Injected local read failure reaches the exact unguarded resolve call with an available second result; no browser-dependent assumptions required.",
+    "claims": [
+      {
+        "id": "CL-001",
+        "status": "root-cause",
+        "statement": "A control-read exception escapes the first resolve call in _wait_for_control and skips its remaining bounded polls, so a transient profile-title read fails the initial follow lookup instead of observing readiness again.",
+        "evidence_ids": [
+          "EV-001",
+          "EV-002",
+          "EV-003",
+          "EV-004"
+        ],
+        "does_not_prove": [
+          "Does not establish remote causes of like rollback or content timeout."
+        ],
+        "consumers": [
+          "causal_chain.EDGE-001",
+          "repair_handoff",
+          "decision",
+          "red",
+          "green",
+          "audit"
+        ],
+        "challenge": "A second resolver result may still be used if another layer handles the exception; inspect call stack and deterministic call count.",
+        "would_disprove": "Existing same-path catch that consumes the exception and invokes the second resolver result would disprove this claim."
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "H-001",
+        "status": "root-cause",
+        "claim_id": "CL-001",
+        "statement": "A control-read exception escapes the first resolve call in _wait_for_control and skips its remaining bounded polls, so a transient profile-title read fails the initial follow lookup instead of observing readiness again.",
+        "evidence_for_ids": [
+          "EV-001",
+          "EV-002",
+          "EV-003",
+          "EV-004"
+        ],
+        "evidence_against_ids": [],
+        "challenge": "A second resolver result may still be used if another layer handles the exception; inspect call stack and deterministic call count.",
+        "would_disprove": "Existing same-path catch that consumes the exception and invokes the second resolver result would disprove this claim."
+      }
+    ],
+    "directness_challenge": {
+      "challenge": "The helper might already retry transient errors or its caller might recover them.",
+      "would_disprove": "A second resolve call or existing caller recovery in the same initial lookup path.",
+      "evidence_ids": [
+        "EV-001",
+        "EV-003",
+        "EV-004"
+      ],
+      "conclusion": "Probe shows first-call propagation and zero waits; initial follow lookup is outside its later confirmation try/except. This local failure is independent of the browser error origin."
+    },
+    "causal_chain": {
+      "first_wrong_step": "Treating a transient observation exception as fatal rather than a missing control inside the bounded polling loop.",
+      "first_wrong_step_edge_id": "EDGE-001",
+      "fix_interruption_point": "Catch observation errors only around resolve; retain URL checks, four polls, waits, and no extra actions.",
+      "edges": [
+        {
+          "id": "EDGE-001",
+          "from": "Resolver read raises before a later ready control",
+          "to": "Exception escapes the initial observation loop",
+          "relation": "No exception handler surrounds resolve().",
+          "evidence_ids": [
+            "EV-001",
+            "EV-004"
+          ]
+        },
+        {
+          "id": "EDGE-002",
+          "from": "Exception escapes the initial observation loop",
+          "to": "Initial follow lookup terminates without remaining polls",
+          "relation": "follow_target_profile invokes _wait_for_control before its post-click confirmation handler.",
+          "evidence_ids": [
+            "EV-001",
+            "EV-003",
+            "EV-004"
+          ]
+        }
+      ]
+    },
+    "contradictions": [],
+    "open_unknowns": [],
+    "repair_handoff": {
+      "readiness": "READY_FOR_DECISION",
+      "consumer": "$code-bugfix",
+      "root_cause_claim_id": "CL-001",
+      "repair_boundary": "Only the resolve() read boundary in _wait_for_control and focused regression tests.",
+      "regression_observable": "A transient lookup read error followed by a ready control completes lookup; persistent errors return unknown after four polls; navigation aborts; follow clicked at most once.",
+      "constraints": [
+        "Do not retry clicks or navigation.",
+        "Do not change time budgets or classify rollbacks as success.",
+        "Preserve the previously authorized comment retry change."
+      ],
+      "risk_decisions": []
+    }
+  },
+  "direct_lock_acceptance": {
+    "accepted": true,
+    "accepted_lock_sha256": "f0e41409644ebb7c3b350ab0c87755af90e08a7984c31913daa4327bbadb9dcf",
+    "source_anchors_current": true,
+    "checked_at": "2026-12-09T15:57:53+08:00"
+  },
+  "repair_authorized": true,
+  "operational_risk": {
+    "cache_invalidation": false,
+    "version_bump": false,
+    "historical_recompute": false,
+    "migration": false,
+    "data_repair": false,
+    "destructive_change": false,
+    "rollout_change": false,
+    "external_call_increase": false
+  },
+  "decision": {
+    "action": "auto-implement",
+    "reason": "Current request continues the repair discussion; local observation exception handling preserves existing bounded retry/no-extra-click contracts and has no operational action.",
+    "evidence_ids": [
+      "EV-001",
+      "EV-002",
+      "EV-004"
+    ],
+    "risk_approved": false,
+    "resolved_lock_risk_ids": []
+  },
+  "red_green": {
+    "red": {
+      "command": ".runtime-build-venv/Scripts/python.exe -B -m unittest (from src): test_tiktok_target_recognition_results_unit.TargetRecognitionTests.test_initial_follow_lookup_recovers_from_transient_read_timeout test_tiktok_target_recognition_results_unit.TargetRecognitionTests.test_persistent_initial_follow_lookup_errors_are_bounded_without_click test_tiktok_target_recognition_results_unit.TargetRecognitionTests.test_control_read_failure_aborts_when_navigation_changed",
+      "result": "Exit 1: all 3 reproduce unhandled TimeoutError at engagement._wait_for_control resolve call, before any recovery.",
+      "same_failure_object": true,
+      "same_causal_chain": true
+    },
+    "green": {
+      "command": ".runtime-build-venv/Scripts/python.exe -B -m unittest (from src): test_tiktok_target_recognition_results_unit.TargetRecognitionTests.test_initial_follow_lookup_recovers_from_transient_read_timeout test_tiktok_target_recognition_results_unit.TargetRecognitionTests.test_persistent_initial_follow_lookup_errors_are_bounded_without_click test_tiktok_target_recognition_results_unit.TargetRecognitionTests.test_control_read_failure_aborts_when_navigation_changed",
+      "result": "Exit 0: same 3 regression tests pass; transient lookup recovers with one follow click, persistent failure remains bounded, navigation change aborts.",
+      "same_failure_object": true,
+      "same_causal_chain": true
+    }
+  },
+  "verification": [
+    {
+      "command": ".runtime-build-venv/Scripts/python.exe -B -m unittest from src: test_tiktok_target_retry_unit.TargetRetryTests test_tiktok_target_retry_unit.TargetActionRetryTests test_tiktok_target_like_persistence_unit test_tiktok_target_like_confirmation_unit test_tiktok_target_recognition_results_unit test_tiktok_target_engagement_unit test_tiktok_target_mixed_heart_unit",
+      "passed": true,
+      "result": "104 tests passed in 0.246s; file-backed tempfile test outside repair scope excluded due to previously established environment permission issue."
+    },
+    {
+      "command": "git diff --check",
+      "passed": true,
+      "result": "No whitespace errors."
+    }
+  ],
+  "changed_files": [
+    {
+      "path": "src/platforms/tiktok/engagement.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "Catch read-only resolver exceptions inside the existing four-poll loop; retain URL checks and all action code. Prior comment retry change is preserved and excluded from this repair delta.",
+      "verified_content_sha256": "9073832a6039f9e4152bddbbcb2f5659fed886947c4c179c24b4cacdc2c1f3e1"
+    },
+    {
+      "path": "src/test_tiktok_target_recognition_results_unit.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "Three same-path regression tests for transient/persistent lookup errors and navigation interruption.",
+      "verified_content_sha256": "5bbc8c00222748d3fa28b4f9ba45f1625a68c4f29f6b382d2592c18a9cb5c28e"
+    }
+  ],
+  "gates": {
+    "direct_evidence_accepted": true,
+    "decision_closed": true,
+    "regression_closed": true,
+    "repair_closed": true,
+    "verification_closed": true,
+    "audit_closed": true
+  },
+  "blockers": []
+}

@@ -1,4 +1,5 @@
 """Regression coverage for target-only recognition and result propagation."""
+import json
 import sqlite3
 import unittest
 from contextlib import ExitStack
@@ -103,6 +104,43 @@ class TargetRecognitionTests(unittest.TestCase):
         self.assertIsNone(engagement._wait_for_control(page, resolve))
         resolve.assert_called_once()
 
+    def test_initial_follow_lookup_recovers_from_transient_read_timeout(self):
+        page = MagicMock()
+        page.url = "https://www.tiktok.com/@brand"
+        before, after = MagicMock(), MagicMock()
+        with patch.object(engagement, "profile_follow_button", side_effect=[
+            TimeoutError("profile title changed during read"), before,
+        ] + [after] * engagement.LIKE_CONFIRM_SAMPLES), \
+                patch.object(engagement, "toggle_state", side_effect=[False, False] + [True] * engagement.LIKE_CONFIRM_SAMPLES), \
+                patch.object(engagement, "human_click_locator", return_value=True) as click, \
+                patch.object(engagement, "human_pause"):
+            self.assertEqual(engagement.follow_target_profile(page, "brand"), "followed")
+        click.assert_called_once()
+        page.wait_for_timeout.assert_called_with(engagement.LIKE_CONFIRM_INTERVAL_MS)
+
+    def test_persistent_initial_follow_lookup_errors_are_bounded_without_click(self):
+        page = MagicMock()
+        page.url = "https://www.tiktok.com/@brand"
+        diagnostics = {}
+        with patch.object(engagement, "profile_follow_button", side_effect=TimeoutError("title read timed out")) as resolve, \
+                patch.object(engagement, "human_click_locator") as click:
+            self.assertEqual(engagement.follow_target_profile(page, "brand", diagnostics=diagnostics), "unknown")
+        self.assertEqual(resolve.call_count, 4)
+        self.assertEqual(page.wait_for_timeout.call_count, 3)
+        self.assertEqual(diagnostics["phase"], "button_lookup")
+        click.assert_not_called()
+
+    def test_control_read_failure_aborts_when_navigation_changed(self):
+        page = MagicMock()
+        page.url = "https://www.tiktok.com/@brand"
+        def changed_during_read():
+            page.url = "https://www.tiktok.com/@other"
+            raise TimeoutError("original title disappeared")
+        resolve = MagicMock(side_effect=changed_during_read)
+        self.assertIsNone(engagement._wait_for_control(page, resolve))
+        resolve.assert_called_once()
+        page.wait_for_timeout.assert_not_called()
+
     def test_follow_confirmation_waits_for_delayed_state_without_reclick(self):
         page = MagicMock()
         page.url = "https://www.tiktok.com/@brand"
@@ -154,6 +192,40 @@ class TargetResultTests(unittest.TestCase):
         self.assertEqual(len(result["errors"]), 2)
         self.assertTrue(all("target_profile_content_timeout" in error for error in result["errors"]))
 
+    def test_session_log_preserves_each_target_fetch_failure_reason(self):
+        with patch.object(target, "fetch_recent_videos", side_effect=RuntimeError("target_profile_content_timeout")):
+            self.run_target()
+        lines = [call.args[0] for call in target.session_log.call_args_list]
+        details = [json.loads(line.split(" | TARGET ERROR | ", 1)[1])
+                   for line in lines if " | TARGET ERROR | " in line]
+        self.assertEqual([item["handle"] for item in details], ["first", "second"])
+        self.assertTrue(all(item["errors"] == ["fetch: target_profile_content_timeout"] for item in details))
+        self.assertTrue(all(item["status"] == "error" for item in details))
+
+    def test_session_log_preserves_redacted_failed_action_diagnostics(self):
+        self.config["target_accounts"]["handles"] = ["first"]
+        with patch.dict("os.environ", {"AM_TEST_TOKEN": "diagnostic-redaction-sentinel"}), \
+                patch.object(target, "fetch_recent_videos", return_value=["101"]), \
+                patch.object(target, "engage_target_video", return_value={
+                    "opened": True, "liked": False, "like_attempted": True,
+                    "like_reason": "state_reverted", "like_status": "failed",
+                    "like_diagnostics": {"down_requests": 1, "up_requests": 1,
+                                         "observed_clicks": 1, "states": [True, True, False],
+                                         "control": {"text": "diagnostic-redaction-sentinel"}},
+                    "commented": False, "comment_attempted": True, "comment_status": "unknown",
+                    "comment_diagnostics": {"reason": "submit_unconfirmed", "error_type": "TimeoutError",
+                                            "error_message": "diagnostic-redaction-sentinel"},
+                }):
+            self.assertEqual(self.run_target()["outcome"], "partial_failed")
+        lines = [call.args[0] for call in target.session_log.call_args_list]
+        like_line = next(line for line in lines if " | TARGET LIKE | " in line)
+        comment_line = next(line for line in lines if " | TARGET COMMENT | " in line)
+        self.assertIn("acc | TARGET LIKE | first/101 reason=state_reverted", like_line)
+        self.assertIn("observed_clicks=1 states=liked,liked,unliked", like_line)
+        self.assertIn("first/101 status=unknown", comment_line)
+        self.assertIn("submit_unconfirmed", comment_line)
+        self.assertNotIn("diagnostic-redaction-sentinel", "\n".join(lines))
+
     def test_unrecognized_like_is_failure_while_comment_success_is_preserved(self):
         with patch.object(target, "fetch_recent_videos", return_value=["101"]), \
                 patch.object(target, "engage_target_video", return_value={
@@ -177,6 +249,10 @@ class TargetResultTests(unittest.TestCase):
             result = self.run_target()
         self.assertEqual(result.get("status"), "ok")
         self.assertEqual(result.get("errors"), [])
+        self.assertFalse(any(" | TARGET ERROR | " in call.args[0]
+                             or " | TARGET LIKE | " in call.args[0]
+                             or " | TARGET COMMENT | " in call.args[0]
+                             for call in target.session_log.call_args_list))
 
     def test_no_new_videos_is_explicit_skip(self):
         for handle in ("first", "second"):
