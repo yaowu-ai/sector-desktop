@@ -141,29 +141,35 @@ class TargetRetryTests(unittest.TestCase):
         self.assertEqual(runtime.get_target_watermark(self.conn, "tiktok", "acc", "brand"), 103)
         self.assertEqual(self.conn.execute("SELECT liked,commented FROM target_engagements").fetchall(), [(1, 1)])
 
-    def test_comment_dispatch_is_checkpointed_before_lost_ack_and_never_repeated(self):
+    def test_unconfirmed_comment_is_retried_on_next_run_and_completes(self):
         page = TargetVideoPage()
         page.url = "https://www.tiktok.com/@brand/video/103"
         def like(*args, **kwargs):
             page.like.receive_click()
             return True, "liked", True
-        def lost_ack(**kwargs):
+        def submit_with_first_ack_lost(**kwargs):
             saved = runtime.get_target_progress(self.conn, "tiktok", "acc", "brand", "103")
             self.assertEqual(saved["comment_status"], "unknown")
             page.post.receive_click()
-            raise TimeoutError("submission acknowledgement lost")
+            if len(page.comments) == 1:
+                raise TimeoutError("submission acknowledgement lost")
         with patch.object(engagement, "_open_target_video", return_value=(True, "ok")), \
                 patch.object(engagement, "human_pause"), patch.object(engagement.time, "sleep"), \
                 patch.object(engagement, "_like_target_video", side_effect=like), \
                 patch.object(engagement, "target_like_button", return_value=page.like), \
-                patch.object(engagement, "unique_visible", side_effect=[None, None, page.editor, page.post]), \
-                patch.object(page.post, "click", side_effect=lost_ack) as post:
+                patch.object(engagement, "unique_visible", side_effect=[None, None, page.editor, page.post] * 2), \
+                patch.object(page.post, "click", side_effect=submit_with_first_ack_lost) as post:
             target.run_target_engagement(page, {"id": "acc"}, self.config, self.conn)
+            self.assertEqual(runtime.get_target_progress(
+                self.conn, "tiktok", "acc", "brand", "103"
+            )["comment_status"], "unknown")
+            self.assertIsNone(runtime.get_target_watermark(self.conn, "tiktok", "acc", "brand"))
             target.run_target_engagement(page, {"id": "acc"}, self.config, self.conn)
-        post.assert_called_once()
-        self.assertEqual(page.comments, ["hello"])
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(page.comments, ["hello", "hello"])
         self.assertEqual(page.events.count(("click", "like")), 1)
-        self.assertIsNone(runtime.get_target_watermark(self.conn, "tiktok", "acc", "brand"))
+        self.assertEqual(runtime.get_target_watermark(self.conn, "tiktok", "acc", "brand"), 103)
+        self.assertEqual(runtime.get_target_retry_videos(self.conn, "tiktok", "acc", "brand"), [])
 
     def test_newer_success_log_prevents_recovering_old_legacy_failure(self):
         runtime.record_target_engagement(self.conn, "tiktok", "acc", "brand", "103", False, True)
@@ -266,10 +272,13 @@ class TargetActionRetryTests(unittest.TestCase):
         comment.assert_called_once()
         self.assertEqual(result["like_status"], "success")
 
-    def test_uncertain_submitted_comment_is_not_blindly_resubmitted(self):
-        result, _, comment = self.run_video({"comment_status": "unknown"})
-        comment.assert_not_called()
-        self.assertEqual(result["comment_status"], "unknown")
+    def test_uncertain_comment_is_retried_without_rerolling_probability(self):
+        with patch.object(engagement.random, "random", return_value=0.99):
+            result, _, comment = self.run_video({"comment_status": "unknown"}, comment_prob=0.2)
+        comment.assert_called_once()
+        self.assertTrue(result["comment_attempted"])
+        self.assertTrue(result["commented"])
+        self.assertEqual(result["comment_status"], "success")
 
     def test_disabling_comments_does_not_resubmit_an_uncertain_comment(self):
         result, _, comment = self.run_video({"comment_status": "unknown"}, comment_prob=0)

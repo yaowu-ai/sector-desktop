@@ -1,0 +1,318 @@
+{
+  "version": 3,
+  "mode": "code-bugfix",
+  "diagnosis_source": "direct-repository-evidence",
+  "active": false,
+  "phase": "terminal",
+  "terminal_state": "PASS",
+  "repository_root": "E:\\YAOWU\\yangHao\\account-matrix",
+  "direct_evidence_lock": {
+    "schema_version": 1,
+    "kind": "direct-evidence-lock",
+    "producer": "code-bugfix",
+    "lock_id": "target-session-errors-20261209",
+    "status": "DIRECT_EVIDENCE_LOCKED",
+    "locked_at": "2026-12-09T16:10:35+08:00",
+    "source_context": {
+      "analysis_class": "trivial",
+      "trivial_basis": "One local serialization omission proven by comparing real action_log rows and captured Session strings in a deterministic run.",
+      "investigation_boundary": "Session observability of already-known target failure reasons and existing like/comment diagnostics; excludes remote cause diagnosis and action policy.",
+      "repository_root": "E:\\YAOWU\\yangHao\\account-matrix",
+      "code_revision": "12cf1a64e8aed984846233e10ce184e98528d729 plus previously authorized uncommitted comment retry change",
+      "providers_used": [
+        "repository",
+        "local-command"
+      ],
+      "external_evidence_required": false,
+      "context7": {
+        "status": "N/A",
+        "reason": "Pure local Python exception propagation, loop and existing repository tests; no API semantics changed."
+      },
+      "deepwiki": {
+        "status": "N/A",
+        "reason": "A single helper observation boundary; no architecture or external service facts needed."
+      }
+    },
+    "failure_object": {
+      "trigger_input": "A target fetch/action fails with an existing diagnostic reason.",
+      "state_environment": "Normal run_target_engagement result aggregation, without an unhandled top-level exception.",
+      "failing_signal": "Session log contains errors=N but omits the known reason.",
+      "expected_behavior": {
+        "statement": "Per-target reasons already preserved by the target result contract must remain available for diagnosing a failed target from Session output.",
+        "authority_evidence_ids": [
+          "EV-003"
+        ]
+      },
+      "actual_behavior": "Reasons exist in action_log and result objects but not Session output.",
+      "affected_boundary": "target.run_target_engagement Session error emission.",
+      "nearby_objects_not_accepted": [
+        "Remote HTTP failure cause is separate.",
+        "Direct exception logs in other branches do not prove normal returned failures include details."
+      ]
+    },
+    "evidence": [
+      {
+        "id": "EV-001",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "Target failures preserve per-action details in action_log, but final Session summary serializes only counts and errors length.",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-session-errors-20261209/baseline-src__platforms__tiktok__target.py",
+          "ref": ".dev-docs/bugfix-target-session-errors-20261209/baseline-src__platforms__tiktok__target.py:193-315",
+          "content_sha256": "ade9489bb6cb0f546bbf4685ce0fed2efc4b287eafe4613ac20bc4d320ee22ef"
+        },
+        "captured_at": "2026-12-09T16:10:35+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "Target failures preserve per-action details in action_log, but final Session summary serializes only counts and errors length."
+        ],
+        "does_not_prove": [
+          "Does not explain remote like rollback, content timeout, or proxy failure."
+        ]
+      },
+      {
+        "id": "EV-002",
+        "kind": "source",
+        "provider": "repository",
+        "summary": "session_log redacts and persists only its supplied text; it cannot reconstruct details omitted by callers.",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-session-errors-20261209/baseline-src__core__runtime.py",
+          "ref": ".dev-docs/bugfix-target-session-errors-20261209/baseline-src__core__runtime.py:1089-1140",
+          "content_sha256": "a4fa77255c687183778e7b39cc5d3e43970b728170a6a7a6187b184e99309e45"
+        },
+        "captured_at": "2026-12-09T16:10:35+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "session_log redacts and persists only its supplied text; it cannot reconstruct details omitted by callers."
+        ],
+        "does_not_prove": [
+          "Does not explain remote like rollback, content timeout, or proxy failure."
+        ]
+      },
+      {
+        "id": "EV-003",
+        "kind": "test",
+        "provider": "repository",
+        "summary": "Existing target-result contract preserves each target failure reason and propagates failure status.",
+        "source_anchor": {
+          "type": "file-line",
+          "path": ".dev-docs/bugfix-target-session-errors-20261209/baseline-src__test_tiktok_target_recognition_results_unit.py",
+          "ref": ".dev-docs/bugfix-target-session-errors-20261209/baseline-src__test_tiktok_target_recognition_results_unit.py:188-235",
+          "content_sha256": "5bbc8c00222748d3fa28b4f9ba45f1625a68c4f29f6b382d2592c18a9cb5c28e"
+        },
+        "captured_at": "2026-12-09T16:10:35+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "Existing target-result contract preserves each target failure reason and propagates failure status."
+        ],
+        "does_not_prove": [
+          "Does not explain remote like rollback, content timeout, or proxy failure."
+        ]
+      },
+      {
+        "id": "EV-004",
+        "kind": "reproduction",
+        "provider": "local-command",
+        "summary": "Real in-memory target run with deterministic fetch timeout stores exact error in action_log but emits only errors=1 in Session output.",
+        "source_anchor": {
+          "type": "command",
+          "ref": "Python stdin probe in chat: mock navigate success, fetch_recent_videos raises target_profile_content_timeout, capture session_log and run_target_engagement with in-memory schema; assert detail present in action_log and absent from all captured session lines."
+        },
+        "captured_at": "2026-12-09T16:10:35+08:00",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "redacted": true,
+        "proves": [
+          "The caller omits known cause details from Session output in the exact local path."
+        ],
+        "does_not_prove": [
+          "No live browser operation occurred."
+        ]
+      }
+    ],
+    "equivalent_reproduction_reason": "The real local target orchestrator and SQLite action storage are exercised with a deterministic failure; only browser behavior is mocked.",
+    "claims": [
+      {
+        "id": "CL-001",
+        "status": "root-cause",
+        "statement": "Known target action errors and diagnostics are passed only to action_log while Session receives an aggregate errors count; Session output therefore loses the already-known failure reason.",
+        "evidence_ids": [
+          "EV-001",
+          "EV-002",
+          "EV-004"
+        ],
+        "does_not_prove": [
+          "Not the root cause of any remote interaction failure."
+        ],
+        "consumers": [
+          "causal_chain.EDGE-001",
+          "repair_handoff",
+          "decision",
+          "red",
+          "green",
+          "audit"
+        ],
+        "challenge": "Check whether session_log or another normal failure path automatically serializes the per-target reasons.",
+        "would_disprove": "A same-path Session line already containing the injected fetch reason would disprove the omission."
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "H-001",
+        "status": "root-cause",
+        "claim_id": "CL-001",
+        "statement": "Known target action errors and diagnostics are passed only to action_log while Session receives an aggregate errors count; Session output therefore loses the already-known failure reason.",
+        "evidence_for_ids": [
+          "EV-001",
+          "EV-002",
+          "EV-004"
+        ],
+        "evidence_against_ids": [],
+        "challenge": "Check whether session_log or another normal failure path automatically serializes the per-target reasons.",
+        "would_disprove": "A same-path Session line already containing the injected fetch reason would disprove the omission."
+      }
+    ],
+    "directness_challenge": {
+      "challenge": "Check whether session_log or another normal failure path automatically serializes the per-target reasons.",
+      "would_disprove": "A same-path Session line already containing the injected fetch reason would disprove the omission.",
+      "evidence_ids": [
+        "EV-001",
+        "EV-002",
+        "EV-004"
+      ],
+      "conclusion": "Captured normal-failure Session text lacks the reason while action_log contains it; logger only writes supplied text."
+    },
+    "causal_chain": {
+      "first_wrong_step": "Passing only aggregate failure counts to Session output while known per-target failure objects are available.",
+      "first_wrong_step_edge_id": "EDGE-001",
+      "fix_interruption_point": "Emit redacted target error JSON and existing failed like/comment details to Session, without changing actions, progress or outcome.",
+      "edges": [
+        {
+          "id": "EDGE-001",
+          "from": "Known target reason and diagnostics are available",
+          "to": "Session receives only aggregate errors count",
+          "relation": "Caller omits per-target failure objects from supplied log text.",
+          "evidence_ids": [
+            "EV-001",
+            "EV-004"
+          ]
+        },
+        {
+          "id": "EDGE-002",
+          "from": "Session receives only aggregate errors count",
+          "to": "Session log cannot show the known cause",
+          "relation": "session_log redacts and writes exactly the supplied message.",
+          "evidence_ids": [
+            "EV-002",
+            "EV-004"
+          ]
+        }
+      ]
+    },
+    "contradictions": [],
+    "open_unknowns": [],
+    "repair_handoff": {
+      "readiness": "READY_FOR_DECISION",
+      "consumer": "$code-bugfix",
+      "root_cause_claim_id": "CL-001",
+      "repair_boundary": "Only target failure Session logging and focused regressions.",
+      "regression_observable": "Injected fetch/like/comment failure details appear in redacted Session lines; successful and skipped targets do not emit failure details; status/progress remain unchanged.",
+      "constraints": [
+        "No additional external calls or browser actions.",
+        "Reuse existing runtime redaction.",
+        "No raw comment text, credentials or request payloads.",
+        "Do not claim remote symptoms fixed."
+      ],
+      "risk_decisions": []
+    }
+  },
+  "direct_lock_acceptance": {
+    "accepted": true,
+    "accepted_lock_sha256": "75a213033ca398dc81bba7be8c8e484448d2d2286c7f55e301f8de330c9d9ee1",
+    "source_anchors_current": true,
+    "checked_at": "2026-12-09T16:11:55+08:00"
+  },
+  "repair_authorized": true,
+  "operational_risk": {
+    "cache_invalidation": false,
+    "version_bump": false,
+    "historical_recompute": false,
+    "migration": false,
+    "data_repair": false,
+    "destructive_change": false,
+    "rollout_change": false,
+    "external_call_increase": false
+  },
+  "decision": {
+    "action": "auto-implement",
+    "reason": "Repair already-authorized diagnostic gap using existing redaction; no browser actions, network calls, state transitions or migration.",
+    "evidence_ids": [
+      "EV-001",
+      "EV-002",
+      "EV-004"
+    ],
+    "risk_approved": false,
+    "resolved_lock_risk_ids": []
+  },
+  "red_green": {
+    "red": {
+      "command": ".runtime-build-venv/Scripts/python.exe -B -m unittest from src: test_tiktok_target_recognition_results_unit.TargetResultTests.test_session_log_preserves_each_target_fetch_failure_reason test_tiktok_target_recognition_results_unit.TargetResultTests.test_session_log_preserves_redacted_failed_action_diagnostics",
+      "result": "Exit 1: fetch failure details list empty; failed like diagnostic Session line absent.",
+      "same_failure_object": true,
+      "same_causal_chain": true
+    },
+    "green": {
+      "command": ".runtime-build-venv/Scripts/python.exe -B -m unittest from src: test_tiktok_target_recognition_results_unit.TargetResultTests.test_session_log_preserves_each_target_fetch_failure_reason test_tiktok_target_recognition_results_unit.TargetResultTests.test_session_log_preserves_redacted_failed_action_diagnostics",
+      "result": "Exit 0: both regressions pass; target causes and action diagnostics are present and configured secret sentinel is redacted.",
+      "same_failure_object": true,
+      "same_causal_chain": true
+    }
+  },
+  "verification": [
+    {
+      "command": ".runtime-build-venv/Scripts/python.exe -B -m unittest from src: target retry/action/persistence/confirmation/recognition/engagement/mixed-heart + test_tiktok_runner_profile_collection_unit + test_profile_stats_unit",
+      "passed": true,
+      "result": "127 tests passed in 0.804s; no file-backed temp-storage tests included."
+    },
+    {
+      "command": "git diff --check",
+      "passed": true,
+      "result": "No whitespace errors; audit confirms target.py changes only logging and reuse of an existing detail string."
+    }
+  ],
+  "changed_files": [
+    {
+      "path": "src/platforms/tiktok/target.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "Emit failed like/comment details and structured per-target error result through existing redaction; no browser action/state changes.",
+      "verified_content_sha256": "fc49d769e02845fd8a63e83a5557efab0f5226ff7dce83e0f222cda9183e41c0"
+    },
+    {
+      "path": "src/test_tiktok_target_recognition_results_unit.py",
+      "trace_to_claim_id": "CL-001",
+      "summary": "Verify per-target reasons, action state samples, account/video correlation, redaction and absence of failure detail logs for probability skips; preserve prior lookup regressions.",
+      "verified_content_sha256": "8e1d12e750d0b6e34304592ee48fe9b32f07b29cf5cf7537a85501758ce647dc"
+    }
+  ],
+  "gates": {
+    "direct_evidence_accepted": true,
+    "decision_closed": true,
+    "regression_closed": true,
+    "repair_closed": true,
+    "verification_closed": true,
+    "audit_closed": true
+  },
+  "blockers": []
+}

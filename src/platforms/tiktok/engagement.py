@@ -149,7 +149,11 @@ def _wait_for_control(page, resolve):
     for sample in range(4):
         if page.url != original_url:
             return None
-        control = resolve()
+        try:
+            control = resolve()
+        except Exception:
+            # A re-render can invalidate a read; use the remaining lookup polls.
+            control = None
         if page.url != original_url:
             return None
         if control is not None:
@@ -417,11 +421,10 @@ def engage_target_video(
         pass
     elif comment_prob <= 0:
         comment_status = "skipped_by_probability"
-    elif comment_status == "unknown":
-        comment_diagnostics["reason"] = "previous_submission_unconfirmed"
     elif not (comment_pool or ai_enabled):
         comment_status = "not_configured"
-    elif (comment_prob > 0 and (comment_status == "failed" or random.random() < comment_prob)
+    # Retry unresolved comments even if a previous submission may have arrived.
+    elif (comment_prob > 0 and (comment_status in {"failed", "unknown"} or random.random() < comment_prob)
             and target_url_matches(page.url, handle, video_id)):
         video_info = capture_active_video_info(page) if ai_enabled else {}
         text, source_event = choose_comment_text(comment_pool, video_info, ai_comment_config, platform)
