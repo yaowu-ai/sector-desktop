@@ -34,7 +34,7 @@ from core import runtime as main_runtime
 from core.runner import run, find_account
 from core.runtime import acquire_lock, pid_alive, release_lock
 from runtime_config import resolve_config_path
-from platform_config import account_platform, load_runtime_config, scheduler_config
+from platform_config import account_platform, following_feed_enabled_for_account, load_runtime_config, scheduler_config
 from browser_providers import (
     account_provider_name,
     bitbrowser_api_url,
@@ -180,7 +180,7 @@ def ixbrowser_responsive():
         return False
 
 
-def reserve_scheduler_task_quota(account_id, platform):
+def reserve_scheduler_task_quota(account_id, platform, *, include_following=False):
     api_base_url = os.environ.get(DESKTOP_API_BASE_URL_ENV, "").strip().rstrip("/")
     access_token = (
         os.environ.get(SCHEDULER_TOKEN_ENV, "").strip()
@@ -188,23 +188,30 @@ def reserve_scheduler_task_quota(account_id, platform):
     )
     device_fingerprint = os.environ.get(DEVICE_FINGERPRINT_ENV, "").strip()
     if not api_base_url or not access_token or not device_fingerprint:
-        return "missing desktop entitlement context"
+        return "missing desktop entitlement context", False
     try:
         response = requests.post(
             f"{api_base_url}/usage/reserve-task",
             json={
                 "deviceFingerprint": device_fingerprint,
-                "taskType": f"{platform}_scheduler",
+                "taskType": (f"{platform}_scheduler_following_feed_engagement"
+                             if include_following else f"{platform}_scheduler"),
             },
             headers={"Authorization": f"Bearer {access_token}"},
             timeout=10,
         )
         payload = response.json()
     except Exception as exc:
-        return f"daily task quota check failed for {account_id}: {exc}"
+        return f"daily task quota check failed for {account_id}: {exc}", False
     if response.ok and payload.get("success"):
-        return None
-    return payload.get("desc") or f"daily task quota check rejected account {account_id}"
+        return None, include_following
+    if include_following and payload.get("code") == 4023:
+        # Feature denial happens before quota writes on the server. Preserve
+        # ordinary scheduled warmup with one normal reservation, not a retry
+        # after an ambiguous response or exhausted daily quota.
+        logger.warning("%s: target interaction entitlement unavailable; scheduling FYP only", account_id)
+        return reserve_scheduler_task_quota(account_id, platform)
+    return payload.get("desc") or f"daily task quota check rejected account {account_id}", False
 
 
 def resolve_active_hours(account, cfg):
@@ -255,12 +262,6 @@ async def account_session_task(account_id, job_id=None):
         logger.error(f"Skipped {account_id} — {detail}")
         return
 
-    quota_error = reserve_scheduler_task_quota(account_id, platform)
-    if quota_error:
-        main_runtime.record_scheduler_job_finished(job_id, "skipped", quota_error)
-        logger.error(f"Skipped {account_id} — {quota_error}")
-        return
-
     async with session_lock:
         logger.info(f"Fire start: {account_id}")
         loop = asyncio.get_event_loop()
@@ -273,8 +274,23 @@ async def account_session_task(account_id, job_id=None):
             except SystemExit:
                 return ("skipped", "lock taken between check and acquire")
             try:
+                # Resolve once after acquiring the execution locks. The same
+                # snapshot drives entitlement reservation and both phases.
+                run_config = load_config()
+                run_account = find_account(run_config, account_id)
+                if not run_account.get("enabled", True) or not run_account.get("scheduled", True):
+                    return ("skipped", "account disabled or removed from schedule")
+                quota_error, include_following = reserve_scheduler_task_quota(
+                    account_id, account_platform(run_account),
+                    include_following=following_feed_enabled_for_account(run_account, run_config),
+                )
+                if quota_error:
+                    return ("skipped", quota_error)
                 with account_login_environment(account_id):
-                    summaries = run(account_id=account_id)
+                    summaries = run(
+                        account_id=account_id, config_snapshot=run_config,
+                        task_type="scheduler_following_feed_engagement" if include_following else "scheduler_fyp",
+                    )
             finally:
                 release_lock()
             if not summaries:

@@ -406,7 +406,7 @@ export function SchedulerPage() {
     <>
       <PageHeader
         title="调度计划"
-        description="按平台和账号活跃时段生成本机时间排期；当前只调度已适配自动执行的平台。"
+        description="按平台和账号活跃时段生成本机时间排期。TikTok 先执行通用养号，再按开关和参与账号配置追加关注列表互动；目标号关注仅手动执行。"
         extra={
           <Space>
             <Button

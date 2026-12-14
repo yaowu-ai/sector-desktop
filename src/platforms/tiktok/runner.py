@@ -39,8 +39,8 @@ class TikTokRunner(PlatformRunner):
     platform = "tiktok"
     executable = True
 
-    def run_session(self, account, config, conn):
-        return run_session(account, config, conn)
+    def run_session(self, account, config, conn, *, task_type=None):
+        return run_session(account, config, conn, task_type=task_type)
 
 
 def classify_tiktok_network_error(exc):
@@ -259,16 +259,17 @@ def ensure_tiktok_authenticated(page, account, config, conn, session=None,
 
 
 @observe_session
-def run_session(account, config, conn):
+def run_session(account, config, conn, *, task_type=None):
     account_id = account["id"]
     platform = account.get("platform", "tiktok")
-    task_type = requested_tiktok_task()
+    task_type = requested_tiktok_task() if task_type is None else task_type
+    scheduled = task_type in {"scheduler_fyp", "scheduler_following_feed_engagement"}
     if task_type == "tiktok_register":
         return run_tiktok_registration(account, config, conn)
     if task_type in {"publish", "publish_verify"}:
         return run_tiktok_publication_session(account, config, conn, task_type)
 
-    plan = build_fyp_plan(account, config) if task_type in {"fyp", "full"} else None
+    plan = build_fyp_plan(account, config) if task_type in {"fyp", "full"} or scheduled else None
     duration = plan["duration"] if plan else 0.0
 
     summary = {
@@ -285,6 +286,11 @@ def run_session(account, config, conn):
         "target_likes": 0,
         "target_comments": 0,
         "target_follows": 0,
+        "following_outcome": "skipped",
+        "following_videos": 0,
+        "following_likes": 0,
+        "following_comments": 0,
+        "following_like_failures": 0,
         "duration_target_min": round(duration, 1),
         "duration_actual_min": 0.0,
         "error": None,
@@ -342,7 +348,7 @@ def run_session(account, config, conn):
             if background_browser_enabled():
                 set_browser_session_visibility(session, visible=False)
 
-            if task_type in {"fyp", "full"}:
+            if task_type in {"fyp", "full"} or scheduled:
                 fyp = run_tiktok_fyp(page, account, plan, conn)
                 summary.update(fyp)
 
@@ -360,6 +366,16 @@ def run_session(account, config, conn):
                     summary["error"] = "; ".join(summary["target_errors"]) or "target_engagement_failed"
 
             summary["status"] = "ok"
+            if task_type == "scheduler_following_feed_engagement":
+                following = run_following_feed_engagement(page, account, config, conn)
+                summary["following_outcome"] = following.get("outcome", "skipped")
+                summary["following_videos"] = following["videos"]
+                summary["following_likes"] = following["likes"]
+                summary["following_comments"] = following["comments"]
+                summary["following_like_failures"] = following.get("like_failures", 0)
+                if following.get("status") == "error":
+                    summary["status"] = "error"
+                    summary["error"] = "following_feed: " + ("; ".join(following.get("errors", [])) or "failed")
             if task_type in {"target_engagement", "full"} and target.get("status") == "error":
                 summary["status"] = "error"
             if task_type == "target_engagement" and target.get("status") == "skip":
@@ -393,7 +409,9 @@ def run_session(account, config, conn):
             f"{account_id} | {summary['status'].upper()} | {summary['videos']}v / {summary['likes']}L / "
             f"{summary['like_failures']}LF / {summary['follows']}F / {summary['comments']}C "
             f"(+target {summary['target_videos']}v/{summary['target_likes']}L/"
-            f"{summary['target_comments']}C) in {actual:.1f}min",
+            f"{summary['target_comments']}C) "
+            f"(+following {summary['following_videos']}v/{summary['following_likes']}L/"
+            f"{summary['following_comments']}C {summary['following_outcome']}) in {actual:.1f}min",
             platform,
         )
     except Exception as exc:
