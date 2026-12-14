@@ -72,6 +72,14 @@ def target_engagement_config(config, platform=DEFAULT_PLATFORM):
     return (config or {}).get("target_accounts") or {}
 
 
+def following_feed_enabled_for_account(account, config):
+    target = target_engagement_config(config, account_platform(account))
+    return (account_platform(account) == "tiktok"
+            and account.get("enabled", True)
+            and bool(target.get("following_feed_enabled", False))
+            and account["id"] in (target.get("participants") or []))
+
+
 def scheduler_config(config, platform=DEFAULT_PLATFORM):
     current = platform_root(config, platform).get("scheduler")
     if isinstance(current, dict):

@@ -16,7 +16,7 @@ from core.runtime import (
     session_log,
     save_target_progress,
 )
-from platform_config import ai_comment_config, comments_config, target_engagement_config
+from platform_config import ai_comment_config, comments_config, following_feed_enabled_for_account, target_engagement_config
 from platforms.tiktok.actions import human_pause
 from platforms.tiktok.fyp import build_following_feed_plan, run_following_feed
 from platforms.tiktok.engagement import (
@@ -95,7 +95,7 @@ def run_following_feed_engagement(page, account, config, conn):
     account_id = account["id"]
     platform = account.get("platform", "tiktok")
     tcfg = target_engagement_config(config, platform)
-    if not tcfg.get("following_feed_enabled", False) or account_id not in (tcfg.get("participants") or []):
+    if not following_feed_enabled_for_account(account, config):
         return counts
     try:
         result = run_following_feed(page, account, build_following_feed_plan(account, config), conn)

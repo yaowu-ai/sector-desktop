@@ -31,9 +31,9 @@ def find_account(config, account_id):
     raise ValueError(f"Account {account_id} not in config")
 
 
-def run(account_id=None, platform=None):
+def run(account_id=None, platform=None, *, task_type=None, config_snapshot=None):
     """Run one account, or all enabled accounts through platform runners."""
-    config = runtime.load_config()
+    config = runtime.load_config() if config_snapshot is None else config_snapshot
 
     if account_id:
         account = find_account(config, account_id)
@@ -75,7 +75,10 @@ def run(account_id=None, platform=None):
     try:
         for index, account in enumerate(executable_accounts):
             runner = get_runner(account_platform(account))
-            summary = runner.run_session(account, config, conn)
+            if task_type is not None and account_platform(account) == "tiktok":
+                summary = runner.run_session(account, config, conn, task_type=task_type)
+            else:
+                summary = runner.run_session(account, config, conn)
             summaries.append(summary)
             if index < len(executable_accounts) - 1:
                 if runtime.STOP_AFTER_CURRENT_FILE.exists():
@@ -178,6 +181,11 @@ def build_batch_message(summaries):
                     f", target {item['target_videos']}v/"
                     f"{item.get('target_likes', 0)}L/{item.get('target_comments', 0)}C/"
                     f"{item.get('target_follows', 0)}Fo"
+                )
+            if item.get("following_outcome") != "skipped" and "following_outcome" in item:
+                target += (
+                    f", following {item.get('following_videos', 0)}v/"
+                    f"{item.get('following_likes', 0)}L/{item.get('following_comments', 0)}C"
                 )
             lines.append(
                 f"{prefix}: OK ({item['videos']}v / {item['likes']}L / "

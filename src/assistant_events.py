@@ -54,9 +54,10 @@ def _emit(context, phase, status, result=None, detail=''):
         pass  # Auxiliary evidence must never fail, retry, or delay an account task.
 
 
-def _context(account):
-    task = os.environ.get('AM_TASK_TYPE', '').strip().lower()
-    task = {'warmup': 'fyp', '': 'full'}.get(task, task)
+def _context(account, task_type=None):
+    task = os.environ.get('AM_TASK_TYPE', '').strip().lower() if task_type is None else task_type
+    task = {'warmup': 'fyp', '': 'full', 'scheduler_fyp': 'full',
+            'scheduler_following_feed_engagement': 'full'}.get(task, task)
     if task not in {'fyp', 'full'} or account.get('platform', 'tiktok') != 'tiktok':
         return None
     return {'run_id': uuid.uuid4().hex, 'account_id': str(account['id'])[:128],
@@ -65,17 +66,17 @@ def _context(account):
 
 def observe_session(function):
     @wraps(function)
-    def wrapped(account, config, conn):
+    def wrapped(account, config, conn, **kwargs):
         try:
-            context = _context(account)
+            context = _context(account, kwargs.get('task_type'))
         except Exception:
             context = None
         if context is None:
-            return function(account, config, conn)
+            return function(account, config, conn, **kwargs)
         token = _RUN.set(context)
         _emit(context, 'session', 'started')
         try:
-            result = function(account, config, conn)
+            result = function(account, config, conn, **kwargs)
             status = {'ok': 'completed', 'error': 'failed', 'skip': 'skipped'}.get(
                 result.get('status') if isinstance(result, dict) else None, 'unfinished')
             _emit(context, 'session', status, detail=result.get('error', '') if isinstance(result, dict) else '')
@@ -92,7 +93,7 @@ def observe_fyp(function):
     @wraps(function)
     def wrapped(page, account, plan, conn):
         context = _RUN.get()
-        if context is None:
+        if context is None or (isinstance(plan, dict) and plan.get('feed') == 'following'):
             return function(page, account, plan, conn)
         _emit(context, 'fyp', 'started')
         try:
