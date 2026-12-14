@@ -24,11 +24,9 @@ import {
   RotateCcw,
   Save,
   Target,
-  Upload,
   Users,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { confirmDanger } from "../../../components/ConfirmDanger";
 import { PageHeader } from "../../../components/PageHeader";
@@ -41,12 +39,10 @@ import {
   loadConfig,
 } from "../../../services/api";
 import {
-  loadCommentPools,
   queryTargetStats,
   queryTargetWatermarks,
   resetTargetWatermark,
   runPlatformTask,
-  saveCommentPools,
   saveTargetEngagementSettings,
 } from "../services";
 import { readDesktopLicenseLimits } from "../../../services/desktopApi";
@@ -65,6 +61,10 @@ const DEFAULT_TARGET_SETTINGS: TargetEngagementSettings = {
   enabled: false,
   handles: [],
   participants: [],
+  followTaskEnabled: false,
+  followingFeedEnabled: false,
+  followingBrowseMinutes: [5, 10],
+  followingLikeProbability: 0.35,
   firstRunLatestN: 1,
   maxVideosPerRun: 3,
   likeProbability: 0.8,
@@ -99,11 +99,11 @@ export function TargetEngagementPage({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [importingCommentsFile, setImportingCommentsFile] = useState(false);
   const [resettingKey, setResettingKey] = useState<string>();
-  const commentsFileInputRef = useRef<HTMLInputElement>(null);
 
-  const followEnabled = Form.useWatch("follow", form);
+  const followEnabled = Form.useWatch("followTaskEnabled", form);
+  const followingFeedEnabled = Form.useWatch("followingFeedEnabled", form);
+  const formValues = Form.useWatch([], form);
   const selectedParticipants = Form.useWatch("participants", form) ?? [];
 
   const executableAccounts = useMemo(
@@ -193,14 +193,18 @@ export function TargetEngagementPage({
     }
   };
 
-  const confirmRunParticipants = () => {
+  const confirmRunFollow = () => {
     if (!licenseLimits.targetEngagement) {
       message.warning("当前套餐不支持目标号互动");
       return;
     }
     const settings = normalizeTargetSettings(form.getFieldsValue(true));
-    if (!settings.enabled) {
-      message.warning("请先启用目标号互动");
+    if (!settings.followTaskEnabled) {
+      message.warning("请先启用关注任务");
+      return;
+    }
+    if (settings.handles.length === 0) {
+      message.warning("关注任务至少需要配置一个目标号");
       return;
     }
     if (executableParticipantAccounts.length === 0) {
@@ -209,7 +213,7 @@ export function TargetEngagementPage({
     }
 
     Modal.confirm({
-      title: "确认立即执行目标号互动",
+      title: "确认立即执行关注任务",
       okText: "确认执行",
       cancelText: "取消",
       width: 620,
@@ -233,35 +237,73 @@ export function TargetEngagementPage({
               accounts={executableParticipantAccounts}
             />
           </Descriptions.Item>
-          <Descriptions.Item label="单目标最大视频">
-            {settings.maxVideosPerRun}
-          </Descriptions.Item>
-          <Descriptions.Item label="点赞概率">
-            {formatPercent(settings.likeProbability)}
-          </Descriptions.Item>
-          <Descriptions.Item label="评论概率">
-            {formatPercent(settings.commentProbability)}
-          </Descriptions.Item>
-          <Descriptions.Item label="关注">
-            {settings.follow
-              ? `开启，概率 ${formatPercent(settings.followProbability)}`
-              : "关闭"}
+          <Descriptions.Item label="关注概率">
+            {formatPercent(settings.followProbability)}
           </Descriptions.Item>
         </Descriptions>
       ),
       onOk: async () => {
-        await runParticipants(executableParticipantAccounts);
+        await runParticipants(executableParticipantAccounts, "target_follow");
       },
     });
   };
 
-  const runParticipants = async (participants: Account[]) => {
+  const confirmRunFollowingFeed = () => {
+    if (!licenseLimits.targetEngagement) {
+      message.warning("当前套餐不支持关注列表互动");
+      return;
+    }
+    const settings = normalizeTargetSettings(form.getFieldsValue(true));
+    if (!settings.followingFeedEnabled) {
+      message.warning("请先启用关注列表互动");
+      return;
+    }
+    if (executableParticipantAccounts.length === 0) {
+      message.warning("没有可执行的参与账号");
+      return;
+    }
+    Modal.confirm({
+      title: "确认立即执行关注列表互动",
+      okText: "确认执行",
+      cancelText: "取消",
+      content: (
+        <Descriptions size="small" column={1} bordered style={{ marginTop: 12 }}>
+          <Descriptions.Item label="参与账号">
+            {executableParticipantAccounts.map((account) => account.id).join(", ")}
+          </Descriptions.Item>
+          <Descriptions.Item label="观看时长">
+            {settings.followingBrowseMinutes.join(" - ")} 分钟
+          </Descriptions.Item>
+          <Descriptions.Item label="点赞概率">
+            {formatPercent(settings.followingLikeProbability)}
+          </Descriptions.Item>
+          <Descriptions.Item label="评论配置">
+            沿用普通养号通用评论池和 AI 评论配置
+          </Descriptions.Item>
+        </Descriptions>
+      ),
+      onOk: async () => {
+        await runParticipants(executableParticipantAccounts, "following_feed_engagement");
+      },
+    });
+  };
+
+  const runParticipants = async (
+    participants: Account[],
+    taskType: "target_follow" | "following_feed_engagement",
+  ) => {
     setStarting(true);
     try {
+      const values = normalizeTargetSettings(form.getFieldsValue(true));
+      const fields = taskType === "target_follow"
+        ? ["handles", "participants", "followProbability"]
+        : ["participants", "followingLikeProbability", ["followingBrowseMinutes", 0], ["followingBrowseMinutes", 1]];
+      await form.validateFields(fields);
+      await saveTargetEngagementSettings(values, currentPlatform);
       const accountIds = participants.map((account) => account.id);
       const result = await runPlatformTask({
         platform: currentPlatform,
-        taskType: "target_engagement",
+        taskType,
         accountIds,
         mode: accountIds.length === 1 ? "single" : "selected",
       });
@@ -273,38 +315,6 @@ export function TargetEngagementPage({
       throw error;
     } finally {
       setStarting(false);
-    }
-  };
-
-  const selectCommentsFile = () => {
-    commentsFileInputRef.current?.click();
-  };
-
-  const importCommentsFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) {
-      return;
-    }
-
-    setImportingCommentsFile(true);
-    try {
-      const [text, pools] = await Promise.all([
-        file.text(),
-        loadCommentPools(),
-      ]);
-      const result = await saveCommentPools({
-        generalText: pools.general.rawText,
-        brandText: text,
-      });
-      form.setFieldValue("commentsFile", DEFAULT_TARGET_SETTINGS.commentsFile);
-      message.success(
-        `已导入 ${result.brand.comments.length} 条评论到品牌评论池`,
-      );
-    } catch (error) {
-      message.error(formatError(error));
-    } finally {
-      setImportingCommentsFile(false);
     }
   };
 
@@ -336,30 +346,30 @@ export function TargetEngagementPage({
     }
   };
 
-  const settings = normalizeTargetSettings(snapshot?.targetEngagement);
+  const settings = normalizeTargetSettings(formValues ?? snapshot?.targetEngagement);
   const targetEntitlementReason = licenseLimits.targetEngagement
     ? undefined
     : "当前套餐不支持目标号互动";
   const runParticipantsDisabledReason = targetEntitlementReason
     ? targetEntitlementReason
-    : !settings.enabled
-      ? "目标号互动配置未启用"
+    : !settings.followTaskEnabled
+      ? "关注任务未启用"
+      : executableParticipantAccounts.length === 0
+        ? "没有可执行的参与账号"
+        : undefined;
+  const runFollowingFeedDisabledReason = targetEntitlementReason
+    ? targetEntitlementReason
+    : !settings.followingFeedEnabled
+      ? "关注列表互动未启用"
       : executableParticipantAccounts.length === 0
         ? "没有可执行的参与账号"
         : undefined;
 
   return (
     <>
-      <input
-        ref={commentsFileInputRef}
-        type="file"
-        accept=".txt,text/plain"
-        style={{ display: "none" }}
-        onChange={(event) => void importCommentsFile(event)}
-      />
       <PageHeader
         title="目标号互动"
-        description="按当前平台维护目标账号配置，查看目标互动水位线和统计。"
+        description="关注任务使用目标号主页；关注列表互动使用 Following / 关注列表。"
         extra={
           <Space>
             <Button
@@ -393,36 +403,11 @@ export function TargetEngagementPage({
                 initialValues={DEFAULT_TARGET_SETTINGS}
               >
                 <Row gutter={16}>
-                  <Col xs={24} md={8}>
-                    <Form.Item
-                      name="enabled"
-                      label="启用"
-                      valuePropName="checked"
-                    >
-                      <Switch
-                        checkedChildren="开启"
-                        unCheckedChildren="关闭"
-                        disabled={Boolean(targetEntitlementReason)}
-                      />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={24} md={16}>
-                    <Form.Item label="评论池文件">
-                      <Space wrap>
-                        <Typography.Text code>
-                          {DEFAULT_TARGET_SETTINGS.commentsFile}
-                        </Typography.Text>
-                        <Button
-                          icon={<Upload size={15} />}
-                          loading={importingCommentsFile}
-                          onClick={selectCommentsFile}
-                        >
-                          导入
-                        </Button>
-                        <Typography.Text type="secondary">
-                          内容从评论素材页面维护；导入会覆盖品牌目标号评论池。
-                        </Typography.Text>
-                      </Space>
+                  <Col xs={24}>
+                    <Form.Item label="评论配置">
+                      <Typography.Text type="secondary">
+                        关注列表互动沿用普通养号的通用评论池和评论参数；AI 评论使用全局配置。
+                      </Typography.Text>
                     </Form.Item>
                   </Col>
                   <Col span={24}>
@@ -430,10 +415,13 @@ export function TargetEngagementPage({
                       name="handles"
                       label="目标账号"
                       rules={[
-                        { required: true, message: "请至少配置一个目标号" },
                         {
-                          validator: (_, value?: string[]) =>
-                            validateHandles(value),
+                          validator: (_, value?: string[]) => {
+                            if (followEnabled && !(value ?? []).length) {
+                              return Promise.reject(new Error("关注任务至少需要配置一个目标号"));
+                            }
+                            return validateHandles(value);
+                          },
                         },
                       ]}
                     >
@@ -473,40 +461,26 @@ export function TargetEngagementPage({
                   </Col>
                   <Col xs={24} md={12}>
                     <Form.Item
-                      name="firstRunLatestN"
-                      label="首次运行处理最新视频数"
-                      rules={[
-                        { required: true, message: "请输入首次运行视频数" },
-                        { type: "number", min: 0, message: "必须大于等于 0" },
-                      ]}
+                      name="followTaskEnabled"
+                      label="关注任务开关"
+                      valuePropName="checked"
                     >
-                      <InputNumber
-                        min={0}
-                        precision={0}
-                        className="full-width"
-                      />
+                      <Switch checkedChildren="开启" unCheckedChildren="关闭" />
                     </Form.Item>
                   </Col>
                   <Col xs={24} md={12}>
                     <Form.Item
-                      name="maxVideosPerRun"
-                      label="单次每目标最大视频数"
-                      rules={[
-                        { required: true, message: "请输入单次最大视频数" },
-                        { type: "number", min: 0, message: "必须大于等于 0" },
-                      ]}
+                      name="followingFeedEnabled"
+                      label="关注列表互动开关"
+                      valuePropName="checked"
                     >
-                      <InputNumber
-                        min={0}
-                        precision={0}
-                        className="full-width"
-                      />
+                      <Switch checkedChildren="开启" unCheckedChildren="关闭" />
                     </Form.Item>
                   </Col>
                   <Col xs={24} md={12}>
                     <Form.Item
-                      name="likeProbability"
-                      label="点赞概率"
+                      name="followingLikeProbability"
+                      label="关注列表点赞概率"
                       rules={[
                         { required: true, message: "请输入点赞概率" },
                         {
@@ -527,41 +501,21 @@ export function TargetEngagementPage({
                     </Form.Item>
                   </Col>
                   <Col xs={24} md={12}>
-                    <Form.Item
-                      name="commentProbability"
-                      label="评论概率"
-                      rules={[
-                        { required: true, message: "请输入评论概率" },
-                        {
-                          type: "number",
-                          min: 0,
-                          max: 1,
-                          message: "概率必须在 0 到 1 之间",
-                        },
-                      ]}
-                    >
-                      <InputNumber
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        precision={2}
-                        className="full-width"
-                      />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={24} md={12}>
-                    <Form.Item
-                      name="follow"
-                      label="关注目标号"
-                      valuePropName="checked"
-                    >
-                      <Switch checkedChildren="开启" unCheckedChildren="关闭" />
+                    <Form.Item label="关注列表观看时长范围（分钟）" required>
+                      <Space.Compact block>
+                        <Form.Item name={["followingBrowseMinutes", 0]} noStyle rules={[{ required: true, type: "number", min: 0.1, message: "请输入大于 0 的时长" }]}>
+                          <InputNumber min={0} step={0.5} precision={1} className="full-width" placeholder="最小" disabled={!followingFeedEnabled} />
+                        </Form.Item>
+                        <Form.Item name={["followingBrowseMinutes", 1]} noStyle rules={[{ required: true, type: "number", min: 0.1 }, { validator: (_, value) => value >= form.getFieldValue(["followingBrowseMinutes", 0]) ? Promise.resolve() : Promise.reject(new Error("最大时长不能小于最小时长")) }]}>
+                          <InputNumber min={0} step={0.5} precision={1} className="full-width" placeholder="最大" disabled={!followingFeedEnabled} />
+                        </Form.Item>
+                      </Space.Compact>
                     </Form.Item>
                   </Col>
                   <Col xs={24} md={12}>
                     <Form.Item
                       name="followProbability"
-                      label="关注概率"
+                      label="目标号关注概率"
                       rules={[
                         { required: true, message: "请输入关注概率" },
                         {
@@ -591,10 +545,10 @@ export function TargetEngagementPage({
             <Card title="立即执行" extra={<Target size={16} />}>
               <Space direction="vertical" size={14} className="full-width">
                 <Descriptions size="small" column={1} bordered>
-                  <Descriptions.Item label="目标号配置状态">
+                  <Descriptions.Item label="关注任务状态">
                     <StatusTag
-                      status={settings.enabled ? "ok" : "warning"}
-                      label={settings.enabled ? "启用" : "关闭"}
+                      status={settings.followTaskEnabled ? "ok" : "warning"}
+                      label={settings.followTaskEnabled ? "启用" : "关闭"}
                     />
                   </Descriptions.Item>
                   <Descriptions.Item label="目标号">
@@ -613,9 +567,7 @@ export function TargetEngagementPage({
                     />
                   </Descriptions.Item>
                   <Descriptions.Item label="评论池">
-                    <Typography.Text code>
-                      {settings.commentsFile || "-"}
-                    </Typography.Text>
+                    <Typography.Text>普通养号通用评论池 + AI 评论配置</Typography.Text>
                   </Descriptions.Item>
                 </Descriptions>
                 <Tooltip title={runParticipantsDisabledReason}>
@@ -626,9 +578,23 @@ export function TargetEngagementPage({
                       block
                       loading={starting}
                       disabled={Boolean(runParticipantsDisabledReason)}
-                      onClick={confirmRunParticipants}
+                      onClick={confirmRunFollow}
                     >
-                      立即执行参与账号
+                      执行关注任务
+                    </Button>
+                  </span>
+                </Tooltip>
+                <Tooltip title={runFollowingFeedDisabledReason}>
+                  <span>
+                    <Button
+                      type="primary"
+                      block
+                      icon={<Play size={16} />}
+                      loading={starting}
+                      disabled={Boolean(runFollowingFeedDisabledReason)}
+                      onClick={confirmRunFollowingFeed}
+                    >
+                      执行关注列表互动
                     </Button>
                   </span>
                 </Tooltip>
@@ -637,7 +603,7 @@ export function TargetEngagementPage({
           </Col>
 
           <Col span={24}>
-            <Card title="水位线">
+            <Card title="旧版目标视频水位线（仅历史数据）">
               <Table
                 rowKey={(row) => `${row.ourAccount}:${row.handle}`}
                 columns={watermarkColumns(resettingKey, confirmResetWatermark)}
@@ -648,7 +614,7 @@ export function TargetEngagementPage({
           </Col>
 
           <Col xs={24} xl={12}>
-            <Card title="按账号统计" extra={<Users size={16} />}>
+            <Card title="目标关注与历史目标互动：按账号统计" extra={<Users size={16} />}>
               <Table
                 rowKey="accountId"
                 columns={accountStatsColumns}
@@ -660,7 +626,7 @@ export function TargetEngagementPage({
           </Col>
 
           <Col xs={24} xl={12}>
-            <Card title="按目标号统计" extra={<Target size={16} />}>
+            <Card title="目标关注与历史目标互动：按目标号统计" extra={<Target size={16} />}>
               <Table
                 rowKey="handle"
                 columns={handleStatsColumns}
@@ -776,10 +742,25 @@ function renderTags(values: string[], prefix = "") {
 function normalizeTargetSettings(
   settings?: Partial<TargetEngagementSettings>,
 ): TargetEngagementSettings {
+  const followTaskEnabled = Boolean(
+    settings?.followTaskEnabled ?? settings?.follow ?? DEFAULT_TARGET_SETTINGS.followTaskEnabled,
+  );
+  const followingFeedEnabled = Boolean(
+    settings?.followingFeedEnabled ?? DEFAULT_TARGET_SETTINGS.followingFeedEnabled,
+  );
   return {
-    enabled: Boolean(settings?.enabled ?? DEFAULT_TARGET_SETTINGS.enabled),
+    enabled: followTaskEnabled || followingFeedEnabled,
     handles: normalizeList(settings?.handles).map(trimAtPrefix),
     participants: normalizeList(settings?.participants),
+    followTaskEnabled,
+    followingFeedEnabled,
+    followingBrowseMinutes: [
+      Number(settings?.followingBrowseMinutes?.[0] ?? DEFAULT_TARGET_SETTINGS.followingBrowseMinutes[0]),
+      Number(settings?.followingBrowseMinutes?.[1] ?? DEFAULT_TARGET_SETTINGS.followingBrowseMinutes[1]),
+    ],
+    followingLikeProbability: Number(
+      settings?.followingLikeProbability ?? DEFAULT_TARGET_SETTINGS.followingLikeProbability,
+    ),
     firstRunLatestN: normalizeInteger(
       settings?.firstRunLatestN,
       DEFAULT_TARGET_SETTINGS.firstRunLatestN,
@@ -851,7 +832,7 @@ function normalizeInteger(value: unknown, fallback: number) {
 function validateHandles(values?: string[]) {
   const handles = normalizeList(values).map(trimAtPrefix);
   if (!handles.length) {
-    return Promise.reject(new Error("请至少配置一个目标号"));
+    return Promise.resolve();
   }
   const invalid = handles.find(
     (handle) =>

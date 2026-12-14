@@ -300,6 +300,11 @@ export interface TargetEngagementSettings {
   enabled: boolean
   handles: string[]
   participants: string[]
+  followTaskEnabled: boolean
+  followingFeedEnabled: boolean
+  followingBrowseMinutes: [number, number]
+  followingLikeProbability: number
+  // Legacy target-video fields are retained for config migration/old records.
   firstRunLatestN: number
   maxVideosPerRun: number
   likeProbability: number
@@ -678,7 +683,7 @@ export interface HomeSummary {
 
 export interface TaskRun {
   id: string
-  taskType: 'fyp' | 'warmup' | 'target_engagement' | 'tiktok_register' | 'scheduler' | 'gmail' | 'diagnostic'
+  taskType: 'fyp' | 'warmup' | 'target_engagement' | 'target_follow' | 'following_feed_engagement' | 'tiktok_register' | 'scheduler' | 'gmail' | 'diagnostic'
   status: RunStatus
   accountIds: string[]
   startedAt?: string

@@ -32,7 +32,7 @@ from platforms.tiktok.auth import TikTokAuthAdapter, auto_login_enabled
 from platforms.tiktok.fyp import build_fyp_plan, run_tiktok_fyp
 from platforms.tiktok.navigation import navigate_tiktok_page
 from platforms.tiktok.register import ensure_tiktok_google_login
-from platforms.tiktok.target import run_target_engagement
+from platforms.tiktok.target import run_following_feed_engagement, run_target_engagement, run_target_follow
 
 
 class TikTokRunner(PlatformRunner):
@@ -82,11 +82,16 @@ def requested_tiktok_task():
         "tiktok_publish_verify": "publish_verify",
         "warmup": "fyp",
         "target": "target_engagement",
+        "follow": "target_follow",
+        "target_follow": "target_follow",
+        "following": "following_feed_engagement",
+        "following_feed": "following_feed_engagement",
+        "following_feed_engagement": "following_feed_engagement",
         "register": "tiktok_register",
         "registration": "tiktok_register",
     }
     value = aliases.get(value, value)
-    if value in {"fyp", "target_engagement", "tiktok_register", "full", "publish", "publish_verify"}:
+    if value in {"fyp", "target_engagement", "target_follow", "following_feed_engagement", "tiktok_register", "full", "publish", "publish_verify"}:
         return value
     if value:
         raise ValueError(f"Unsupported TikTok task: {value}")
@@ -359,6 +364,24 @@ def run_session(account, config, conn):
                 summary["status"] = "error"
             if task_type == "target_engagement" and target.get("status") == "skip":
                 summary["status"] = "skip"
+            if task_type == "target_follow":
+                target = run_target_follow(page, account, config, conn)
+                summary["target_follows"] = target["follows"]
+                summary["target_outcome"] = target.get("outcome", "completed")
+                summary["target_results"] = target.get("targets", [])
+                summary["target_errors"] = target.get("errors", [])
+                summary["error"] = "; ".join(summary["target_errors"]) or None
+                summary["status"] = target.get("status", "skip")
+            if task_type == "following_feed_engagement":
+                following = run_following_feed_engagement(page, account, config, conn)
+                summary["videos"] = following["videos"]
+                summary["likes"] = following["likes"]
+                summary["like_failures"] = following.get("like_failures", 0)
+                summary["comments"] = following["comments"]
+                summary["status"] = following.get("status", "skip")
+                summary["target_outcome"] = following.get("outcome", "completed")
+                summary["target_errors"] = following.get("errors", [])
+                summary["error"] = "; ".join(summary["target_errors"]) or None
             collect_profile_after_task(browser, account, summary, conn)
 
             browser.close()

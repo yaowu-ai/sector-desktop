@@ -20,6 +20,8 @@ const MAX_LOG_LENGTH = 12000
 const TASK_TYPE_OPTIONS = [
   { value: 'fyp', label: '养号' },
   { value: 'target', label: '目标互动' },
+  { value: 'target_follow', label: '目标号关注' },
+  { value: 'following_feed_engagement', label: '关注列表互动' },
   { value: 'scheduler', label: '调度' },
   { value: 'gmail', label: 'Gmail' },
   { value: 'diagnostic', label: '诊断' },

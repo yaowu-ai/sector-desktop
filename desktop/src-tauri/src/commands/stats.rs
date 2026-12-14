@@ -482,7 +482,7 @@ fn collect_fyp_stats(conn: &Connection, start_ts: Option<&str>, end_ts: Option<&
             row.map_err(|err| format!("failed to read fyp stats row: {}", err))?;
         let entry = by_account.entry((platform, account_id)).or_default();
         match (action.as_str(), status.as_str()) {
-            ("fyp_browse", "ok") => {
+            ("fyp_browse" | "following_feed_browse", "ok") => {
                 entry.ok += 1;
                 entry.videos += parse_detail_count(&detail, "videos");
             }
@@ -1280,7 +1280,7 @@ fn read_today_db_stats(today: &str, platform: &str) -> Result<TodayDbStats, Stri
         .query_row(
             &format!(
                 "SELECT COUNT(DISTINCT account_id) FROM action_log
-                 WHERE {} = ?1 AND action='fyp_browse' AND status='ok' AND ts LIKE ?2",
+                 WHERE {} = ?1 AND action IN ('fyp_browse','following_feed_browse') AND status='ok' AND ts LIKE ?2",
                 action_log_platform_expr
             ),
             params![platform, day_prefix.as_str()],

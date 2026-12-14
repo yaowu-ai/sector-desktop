@@ -86,9 +86,8 @@ assert.ok(
 
 const targetPage = read('desktop/src/platforms/tiktok/pages/TargetEngagementPage.tsx')
 assert.ok(
-  targetPage.includes("taskType: 'target_engagement'") ||
-    targetPage.includes('taskType: "target_engagement"'),
-  'target engagement page should start the target engagement task',
+  targetPage.includes('"target_follow"') && targetPage.includes('"following_feed_engagement"'),
+  'target engagement page should dispatch follow and following-feed tasks',
 )
 
 const browserPage = read('desktop/src/platforms/tiktok/pages/BrowserProfilePage.tsx')

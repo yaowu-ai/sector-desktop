@@ -160,7 +160,7 @@ fn archive_actions(conn: &mut Connection, cutoff: &str) -> rusqlite::Result<usiz
     };
     for (id, account, action, status, detail, ts) in &rows {
         let (kind, value) = match (action.as_str(), status.as_str()) {
-            ("fyp_browse", "ok") => (1, detail_count(detail, "videos")),
+            ("fyp_browse" | "following_feed_browse", "ok") => (1, detail_count(detail, "videos")),
             ("session", "error") => (2, 0),
             ("session", "skip") => (3, 0),
             ("like", "ok") => (4, detail_count(detail, "count")),

@@ -18,6 +18,7 @@ from core.runtime import (
 )
 from platform_config import ai_comment_config, comments_config, target_engagement_config
 from platforms.tiktok.actions import human_pause
+from platforms.tiktok.fyp import build_following_feed_plan, run_following_feed
 from platforms.tiktok.engagement import (
     SETTLED_ACTIONS,
     engage_target_video,
@@ -27,6 +28,89 @@ from platforms.tiktok.engagement import (
 from platforms.tiktok.target_page import navigate_target_page
 
 
+def _target_counts():
+    return {"videos": 0, "likes": 0, "like_failures": 0, "comments": 0, "follows": 0,
+            "comment_failures": 0, "follow_failures": 0, "status": "skip",
+            "outcome": "skipped", "errors": [], "targets": []}
+
+
+def run_target_follow(page, account, config, conn):
+    """Follow configured target profiles only, serially per account/handle."""
+    counts = _target_counts()
+    account_id = account["id"]
+    platform = account.get("platform", "tiktok")
+    tcfg = target_engagement_config(config, platform)
+    if not tcfg.get("follow_task_enabled", tcfg.get("follow", False)) or account_id not in (tcfg.get("participants") or []):
+        return counts
+    handles = tcfg.get("handles") or []
+    follow_p = float(
+        tcfg.get("follow_probability")
+        if tcfg.get("follow_probability") is not None
+        else 1.0
+    )
+    for handle in handles:
+        item = {"handle": handle, "status": "skip", "reason": "not_started", "videos": 0, "likes": 0, "comments": 0, "follows": 0, "errors": []}
+        counts["targets"].append(item)
+        try:
+            opened, reason = navigate_target_page(page, handle)
+            if not opened:
+                raise RuntimeError(f"target_profile_open_failed reason={reason}")
+            if random.random() >= follow_p:
+                item["reason"] = "skipped_by_probability"
+                log_action(conn, platform, account_id, "target_follow", "skip", f"{handle} reason=probability")
+                continue
+            follow_diagnostics = {}
+            status = follow_target_profile(page, handle, diagnostics=follow_diagnostics)
+            if status in ("followed", "already"):
+                record_target_follow(conn, platform, account_id, handle, True)
+                if status == "followed":
+                    counts["follows"] += 1
+                    item["follows"] += 1
+                    log_action(conn, platform, account_id, "target_follow", "ok", handle)
+                else:
+                    log_action(conn, platform, account_id, "target_follow", "skip", f"{handle} reason=already_following")
+                item["status"] = "ok"
+                item["reason"] = "already_following" if status == "already" else "completed"
+            else:
+                raise RuntimeError(
+                    f"follow_state_{status} diagnostics={json.dumps(follow_diagnostics, ensure_ascii=False)}"
+                )
+        except Exception as exc:
+            detail = redact_runtime_text(str(exc))
+            item["status"] = "error"
+            item["reason"] = "failed"
+            item["errors"].append(detail)
+            counts["errors"].append(f"{handle}: {detail}")
+            counts["follow_failures"] += 1
+            log_action(conn, platform, account_id, "target_follow", "fail", f"{handle}: {detail}")
+    worked = any(item.get("status") == "ok" for item in counts["targets"])
+    counts["status"] = "error" if counts["errors"] else ("ok" if worked else "skip")
+    counts["outcome"] = "partial_failed" if counts["errors"] and worked else ("failed" if counts["errors"] else ("completed" if worked else "skipped"))
+    return counts
+
+
+def run_following_feed_engagement(page, account, config, conn):
+    """Run like/comment actions in the Following feed; never follow."""
+    counts = _target_counts()
+    account_id = account["id"]
+    platform = account.get("platform", "tiktok")
+    tcfg = target_engagement_config(config, platform)
+    if not tcfg.get("following_feed_enabled", False) or account_id not in (tcfg.get("participants") or []):
+        return counts
+    try:
+        result = run_following_feed(page, account, build_following_feed_plan(account, config), conn)
+        counts.update({"videos": result.get("videos", 0), "likes": result.get("likes", 0),
+                       "like_failures": result.get("like_failures", 0), "comments": result.get("comments", 0),
+                       "comment_failures": result.get("comment_failures", 0), "status": "ok", "outcome": "completed"})
+    except Exception as exc:
+        detail = redact_runtime_text(str(exc))
+        counts["errors"].append(detail)
+        counts["status"] = "error"
+        counts["outcome"] = "failed"
+        log_action(conn, platform, account_id, "following_feed_browse", "error", detail)
+    return counts
+
+
 def run_target_engagement(page, account, config, conn):
     counts = {"videos": 0, "likes": 0, "like_failures": 0, "comments": 0, "follows": 0,
               "comment_failures": 0, "follow_failures": 0, "status": "skip",
@@ -34,6 +118,10 @@ def run_target_engagement(page, account, config, conn):
     account_id = account["id"]
     platform = account.get("platform", "tiktok")
     tcfg = target_engagement_config(config, platform)
+    # Saved split-task configurations are explicit manual jobs. Legacy full /
+    # scheduler runs must not resume the retired target-video action pipeline.
+    if "follow_task_enabled" in tcfg or "following_feed_enabled" in tcfg:
+        return counts
     if not tcfg.get("enabled") or account_id not in (tcfg.get("participants") or []):
         return counts
 
