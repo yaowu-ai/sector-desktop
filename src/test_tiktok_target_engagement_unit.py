@@ -351,13 +351,18 @@ class TargetControlTests(unittest.TestCase):
     def test_follow_success_is_confirmed_from_target_header(self, click, _pause):
         page = MagicMock()
         page.url = "https://www.tiktok.com/@brand"
+        button = self.control(text="Follow")
         with patch.object(engagement, "profile_follow_button", side_effect=[
-            self.control(text="Follow"),
+            button,
         ] + [
             self.control(text="Following ✓") for _ in range(engagement.LIKE_CONFIRM_SAMPLES)
         ]):
             self.assertEqual(engagement.follow_target_profile(page, "brand"), "followed")
-        click.assert_called_once()
+        click.assert_not_called()
+        self.assertEqual(button.click.call_count, 2)
+        button.click.assert_any_call(trial=True, timeout=2000)
+        button.click.assert_any_call(timeout=3000)
+        button.scroll_into_view_if_needed.assert_not_called()
 
     @patch.object(engagement, "human_pause")
     def test_disabled_comment_submit_never_presses_enter(self, _pause):

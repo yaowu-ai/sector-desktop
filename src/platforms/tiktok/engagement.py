@@ -26,6 +26,7 @@ PROFILE_EMPTY_NAME = re.compile(r"^(No videos yet|No posts yet|暂无作品|暫�
 PROFILE_UNAVAILABLE_NAME = re.compile(r"^(This account is private|Account not found|Couldn't find this account|此账号为私密账号|找不到此账号)[.!。]?$", re.I)
 PROFILE_VERIFICATION_NAME = re.compile(r"^(Verify you are human|Security verification|请完成验证)[.!。]?$", re.I)
 SETTLED_ACTIONS = frozenset({"success", "already_done", "skipped_by_probability", "skipped_by_policy", "not_configured"})
+FOLLOW_PREPARE_ATTEMPTS = 3
 
 
 def _video_id_from_href(href):
@@ -91,26 +92,17 @@ def follow_target_profile(page, handle, *, diagnostics=None):
         opened, _ = navigate_target_page(page, handle)
         if not opened:
             return "unknown"
-    viewport = page.viewport_size or {"width": 1280, "height": 800}
-    mouse_state = MouseState(viewport["width"] // 2, viewport["height"] // 2)
-    btn = _wait_for_control(page, lambda: profile_follow_button(page, handle))
-    if btn is None:
-        _control_failure(diagnostics, page, None, "button_lookup")
-        return "unknown"
-    state = toggle_state(btn, "follow")
-    if state is True:
-        return "already"
-    if state is None:
-        _control_failure(diagnostics, page, btn, "initial_state")
-        return "unknown"
-    btn.scroll_into_view_if_needed(timeout=2000)
-    if (not target_url_matches(page.url, handle) or not btn.is_enabled()
-            or toggle_state(btn, "follow") is not False):
-        _control_failure(diagnostics, page, btn, "before_click")
-        return "unknown"
-    if not human_click_locator(page, btn, mouse_state):
-        _control_failure(diagnostics, page, btn, "click_failed")
-        return "fail"
+    btn, status = _prepare_follow_button(page, handle, diagnostics)
+    if status != "ready":
+        return status
+    try:
+        # Locator.click rechecks stability and hit testing immediately before
+        # dispatch. Never retry a real toggle if its acknowledgement is lost.
+        btn.click(timeout=3000)
+    except Exception as exc:
+        _control_failure(diagnostics, page, btn, "click_unconfirmed")
+        if diagnostics is not None:
+            diagnostics["click_error"] = redact_runtime_text(str(exc))[:300]
     human_pause(0.6, 1.5)
     seen_followed = False
     consecutive_followed = 0
@@ -136,6 +128,38 @@ def follow_target_profile(page, handle, *, diagnostics=None):
         return "followed"
     _control_failure(diagnostics, page, btn, "state_unconfirmed")
     return "fail"
+
+
+def _prepare_follow_button(page, handle, diagnostics):
+    """Retry only pre-click readiness; resolve the target header afresh each time."""
+    btn = None
+    for attempt in range(FOLLOW_PREPARE_ATTEMPTS):
+        if not target_url_matches(page.url, handle):
+            break
+        try:
+            btn = profile_follow_button(page, handle)
+            state = toggle_state(btn, "follow") if btn is not None else None
+            if state is True:
+                return btn, "already"
+            if state is False and btn.is_enabled():
+                # A trial performs actionability checks without clicking. It
+                # scrolls only when needed and tolerates layout/DOM updates.
+                btn.click(trial=True, timeout=2000)
+                if not target_url_matches(page.url, handle):
+                    break
+                state = toggle_state(btn, "follow")
+                if state is True:
+                    return btn, "already"
+                if state is False and btn.is_enabled():
+                    return btn, "ready"
+        except Exception as exc:
+            if diagnostics is not None:
+                diagnostics["prepare_error"] = redact_runtime_text(str(exc))[:300]
+                diagnostics["prepare_attempts"] = attempt + 1
+        if attempt < FOLLOW_PREPARE_ATTEMPTS - 1:
+            page.wait_for_timeout(500)
+    _control_failure(diagnostics, page, btn, "button_prepare")
+    return None, "unknown"
 
 
 def _target_video_open_state(page, handle, video_id):

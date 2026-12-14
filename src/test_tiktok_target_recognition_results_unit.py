@@ -115,7 +115,10 @@ class TargetRecognitionTests(unittest.TestCase):
                 patch.object(engagement, "human_click_locator", return_value=True) as click, \
                 patch.object(engagement, "human_pause"):
             self.assertEqual(engagement.follow_target_profile(page, "brand"), "followed")
-        click.assert_called_once()
+        click.assert_not_called()
+        self.assertEqual(before.click.call_count, 2)
+        before.click.assert_any_call(trial=True, timeout=2000)
+        before.click.assert_any_call(timeout=3000)
         page.wait_for_timeout.assert_called_with(engagement.LIKE_CONFIRM_INTERVAL_MS)
 
     def test_persistent_initial_follow_lookup_errors_are_bounded_without_click(self):
@@ -125,9 +128,9 @@ class TargetRecognitionTests(unittest.TestCase):
         with patch.object(engagement, "profile_follow_button", side_effect=TimeoutError("title read timed out")) as resolve, \
                 patch.object(engagement, "human_click_locator") as click:
             self.assertEqual(engagement.follow_target_profile(page, "brand", diagnostics=diagnostics), "unknown")
-        self.assertEqual(resolve.call_count, 4)
-        self.assertEqual(page.wait_for_timeout.call_count, 3)
-        self.assertEqual(diagnostics["phase"], "button_lookup")
+        self.assertEqual(resolve.call_count, engagement.FOLLOW_PREPARE_ATTEMPTS)
+        self.assertEqual(page.wait_for_timeout.call_count, engagement.FOLLOW_PREPARE_ATTEMPTS - 1)
+        self.assertEqual(diagnostics["phase"], "button_prepare")
         click.assert_not_called()
 
     def test_control_read_failure_aborts_when_navigation_changed(self):
@@ -150,18 +153,25 @@ class TargetRecognitionTests(unittest.TestCase):
                 patch.object(engagement, "human_click_locator", return_value=True) as click, \
                 patch.object(engagement, "human_pause"):
             self.assertEqual(engagement.follow_target_profile(page, "brand"), "followed")
-        click.assert_called_once()
+        click.assert_not_called()
+        self.assertEqual(before.click.call_count, 2)
+        before.click.assert_any_call(trial=True, timeout=2000)
+        before.click.assert_any_call(timeout=3000)
         page.wait_for_timeout.assert_called()
 
     def test_follow_reversion_is_not_confirmed_or_clicked_again(self):
         page = MagicMock()
         page.url = "https://www.tiktok.com/@brand"
-        with patch.object(engagement, "profile_follow_button", return_value=MagicMock()), \
+        button = MagicMock()
+        with patch.object(engagement, "profile_follow_button", return_value=button), \
                 patch.object(engagement, "toggle_state", side_effect=[False, False, True, False]), \
                 patch.object(engagement, "human_click_locator", return_value=True) as click, \
                 patch.object(engagement, "human_pause"):
             self.assertEqual(engagement.follow_target_profile(page, "brand"), "fail")
-        click.assert_called_once()
+        click.assert_not_called()
+        self.assertEqual(button.click.call_count, 2)
+        button.click.assert_any_call(trial=True, timeout=2000)
+        button.click.assert_any_call(timeout=3000)
 
 
 class TargetResultTests(unittest.TestCase):

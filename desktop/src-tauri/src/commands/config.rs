@@ -135,6 +135,10 @@ struct TargetAccountsYaml {
     enabled: Option<bool>,
     handles: Option<Vec<String>>,
     participants: Option<Vec<String>>,
+    follow_task_enabled: Option<bool>,
+    following_feed_enabled: Option<bool>,
+    following_browse_minutes: Option<[f64; 2]>,
+    following_like_probability: Option<f64>,
     first_run_latest_n: Option<i64>,
     max_videos_per_run: Option<i64>,
     like_probability: Option<f64>,
@@ -290,6 +294,10 @@ pub struct TargetEngagementPayload {
     pub enabled: bool,
     pub handles: Vec<String>,
     pub participants: Vec<String>,
+    pub follow_task_enabled: bool,
+    pub following_feed_enabled: bool,
+    pub following_browse_minutes: [f64; 2],
+    pub following_like_probability: f64,
     pub first_run_latest_n: i64,
     pub max_videos_per_run: i64,
     pub like_probability: f64,
@@ -656,6 +664,10 @@ pub struct TargetEngagementSettings {
     enabled: bool,
     handles: Vec<String>,
     participants: Vec<String>,
+    follow_task_enabled: bool,
+    following_feed_enabled: bool,
+    following_browse_minutes: [f64; 2],
+    following_like_probability: f64,
     first_run_latest_n: i64,
     max_videos_per_run: i64,
     like_probability: f64,
@@ -3225,6 +3237,21 @@ fn validate_target_accounts(
         }
     }
 
+    if let Some(range) = target.following_browse_minutes {
+        validate_number_range(&format!("{}.following_browse_minutes", base_path), range, errors);
+        if range[0] <= 0.0 {
+            errors.push(issue(
+                format!("{}.following_browse_minutes", base_path),
+                "following browse duration must be greater than zero".to_string(),
+            ));
+        }
+    }
+    validate_optional_probability(
+        &format!("{}.following_like_probability", base_path),
+        target.following_like_probability,
+        errors,
+    );
+
     validate_optional_positive(
         &format!("{}.first_run_latest_n", base_path),
         target.first_run_latest_n,
@@ -4081,6 +4108,24 @@ fn target_payload_to_yaml_mapping(payload: &TargetEngagementPayload) -> Result<M
             .map_err(|err| format!("failed to serialize target participants: {}", err))?,
     );
     target_mapping.insert(
+        Value::String("follow_task_enabled".to_string()),
+        Value::Bool(payload.follow_task_enabled),
+    );
+    target_mapping.insert(
+        Value::String("following_feed_enabled".to_string()),
+        Value::Bool(payload.following_feed_enabled),
+    );
+    target_mapping.insert(
+        Value::String("following_browse_minutes".to_string()),
+        serde_yaml::to_value(payload.following_browse_minutes)
+            .map_err(|err| format!("failed to serialize following_browse_minutes: {}", err))?,
+    );
+    target_mapping.insert(
+        Value::String("following_like_probability".to_string()),
+        serde_yaml::to_value(payload.following_like_probability)
+            .map_err(|err| format!("failed to serialize following_like_probability: {}", err))?,
+    );
+    target_mapping.insert(
         Value::String("first_run_latest_n".to_string()),
         serde_yaml::to_value(payload.first_run_latest_n)
             .map_err(|err| format!("failed to serialize first_run_latest_n: {}", err))?,
@@ -4557,6 +4602,16 @@ fn map_target_engagement(target: Option<&TargetAccountsYaml>) -> Option<TargetEn
         enabled: target.enabled.unwrap_or(false),
         handles: target.handles.clone().unwrap_or_default(),
         participants: target.participants.clone().unwrap_or_default(),
+        follow_task_enabled: target
+            .follow_task_enabled
+            .or(target.follow)
+            .unwrap_or(false),
+        following_feed_enabled: target.following_feed_enabled.unwrap_or(false),
+        following_browse_minutes: target.following_browse_minutes.unwrap_or([5.0, 10.0]),
+        following_like_probability: target
+            .following_like_probability
+            .or(target.like_probability)
+            .unwrap_or(0.35),
         first_run_latest_n: target.first_run_latest_n.unwrap_or(0),
         max_videos_per_run: target.max_videos_per_run.unwrap_or(0),
         like_probability: target.like_probability.unwrap_or(0.0),

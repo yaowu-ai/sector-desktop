@@ -68,7 +68,7 @@ def aggregate(since=None):
             }
         s = stats[account_id]
 
-        if action == "fyp_browse" and status == "ok":
+        if action in {"fyp_browse", "following_feed_browse"} and status == "ok":
             s["ok"] += 1
             s["videos"] += parse_count(detail, "videos")
         elif action == "session" and status == "error":

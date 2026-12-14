@@ -898,7 +898,7 @@ fn run_platform_task_inner(
     for account_id in &account_ids {
         validate_account_id(account_id)?;
     }
-    if !matches!(task_type.as_str(), "fyp" | "warmup" | "target_engagement") {
+    if !matches!(task_type.as_str(), "fyp" | "warmup" | "target_engagement" | "target_follow" | "following_feed_engagement") {
         return Err(format!(
             "taskType '{}' is not supported by run_platform_task in V1; platform='{}', accountIds='{}'",
             task_type,
@@ -1089,6 +1089,8 @@ fn runtime_task_type(task_type: &str) -> &'static str {
         "tiktok_publish_verify" => "publish_verify",
         "tiktok_register" => "tiktok_register",
         "target_engagement" | "tiktok_target_engagement" => "target_engagement",
+        "target_follow" | "tiktok_target_follow" => "target_follow",
+        "following_feed_engagement" | "tiktok_following_feed_engagement" => "following_feed_engagement",
         "fyp" | "warmup" | "tiktok_fyp" | "tiktok_warmup" | "instagram_fyp"
         | "instagram_warmup" => "fyp",
         _ => "unsupported",
@@ -2307,6 +2309,8 @@ fn normalize_task_type(task_type: &str) -> Result<String, String> {
         "fyp" => Ok("fyp".to_string()),
         "warmup" => Ok("warmup".to_string()),
         "target" | "target_engagement" => Ok("target_engagement".to_string()),
+        "target_follow" | "follow" => Ok("target_follow".to_string()),
+        "following_feed_engagement" | "following" | "following_feed" => Ok("following_feed_engagement".to_string()),
         "scheduler" | "gmail" | "diagnostic" => Ok(task_type.to_string()),
         _ => Err(format!("unsupported taskType '{}'", task_type)),
     }
@@ -2315,7 +2319,7 @@ fn normalize_task_type(task_type: &str) -> Result<String, String> {
 fn capability_for_task(task_type: &str) -> Result<&'static str, String> {
     match task_type {
         "fyp" | "warmup" => Ok("warmupTask"),
-        "target_engagement" | "target" => Ok("targetEngagement"),
+        "target_engagement" | "target" | "target_follow" | "following_feed_engagement" => Ok("targetEngagement"),
         "scheduler" => Ok("scheduler"),
         "gmail" => Ok("gmailSetup"),
         "diagnostic" => Ok("diagnostics"),
@@ -2632,6 +2636,12 @@ mod tests {
     #[test]
     fn runtime_task_type_maps_desktop_task_names() {
         assert_eq!(runtime_task_type("tiktok_fyp"), "fyp");
+        assert_eq!(runtime_task_type("tiktok_target_follow"), "target_follow");
+        assert_eq!(runtime_task_type("tiktok_following_feed_engagement"), "following_feed_engagement");
+        for task in ["target_follow", "following_feed_engagement"] {
+            assert_eq!(normalize_task_type(task).unwrap(), task);
+            assert_eq!(capability_for_task(task).unwrap(), "targetEngagement");
+        }
         assert_eq!(
             runtime_task_type("tiktok_target_engagement"),
             "target_engagement"

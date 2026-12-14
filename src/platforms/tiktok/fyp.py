@@ -4,13 +4,18 @@ import random
 from assistant_events import observe_fyp
 
 from core.runtime import load_comments, log_action
-from platform_config import ai_comment_config, warmup_config
+from platform_config import ai_comment_config, target_engagement_config, warmup_config
 from platforms.tiktok.actions import fyp_browse
 
 
-def build_fyp_plan(account, config):
+def build_fyp_plan(account, config, *, following=False):
     platform = account.get("platform", "tiktok")
     da = warmup_config(config, platform)
+    if following:
+        target = target_engagement_config(config, platform)
+        da = {**da,
+              "fyp_browse_minutes": target.get("following_browse_minutes") or da.get("fyp_browse_minutes", [5, 10]),
+              "like_probability": target.get("following_like_probability", da.get("like_probability", 0.35))}
     cmt_cfg = da.get("comment", {}) or {}
     video_capture_cfg = normalize_video_capture_config(da.get("video_capture"))
     ai_comment_cfg = ai_comment_config(config)
@@ -33,7 +38,7 @@ def build_fyp_plan(account, config):
     return {
         "duration": random.uniform(*da["fyp_browse_minutes"]),
         "like_prob": float(da.get("like_probability", 0.35)),
-        "follows_target": random.randint(*da.get("follows_per_session", [0, 1])),
+        "follows_target": 0 if following else random.randint(*da.get("follows_per_session", [0, 1])),
         "comments_pool": comments_pool,
         "comments_target": comments_target,
         "comment_skip_detail": comment_skip_detail,
@@ -54,15 +59,31 @@ def normalize_video_capture_config(config):
     }
 
 
+def build_following_feed_plan(account, config):
+    """Build the non-follow actions for the Following feed.
+
+    This intentionally uses the ordinary warmup comment pool and AI settings;
+    target/brand comments are not appropriate for arbitrary followed videos.
+    """
+    return {**build_fyp_plan(account, config, following=True), "feed": "following"}
+
+
+def run_following_feed(page, account, plan, conn):
+    """Run ordinary like/comment actions from TikTok's Following feed."""
+    return run_tiktok_fyp(page, account, {**plan, "feed": "following", "follows_target": 0}, conn)
+
+
 @observe_fyp
 def run_tiktok_fyp(page, account, plan, conn):
     account_id = account["id"]
     platform = account.get("platform", "tiktok")
+    feed = plan.get("feed", "foryou")
+    browse_action = "following_feed_browse" if feed == "following" else "fyp_browse"
     log_action(
         conn,
         platform,
         account_id,
-        "fyp_browse",
+        browse_action,
         "start",
         f"duration={plan['duration']:.1f}min",
     )
@@ -81,6 +102,7 @@ def run_tiktok_fyp(page, account, plan, conn):
         capture_video_info=bool((plan.get("video_capture") or {}).get("enabled", True)),
         video_capture_config=plan.get("video_capture") or {},
         ai_comment_config=plan.get("ai_comment") or {},
+        **({"feed": "following", "allow_follows": False} if feed == "following" else {}),
     )
     videos = result["videos"]
     likes = result["likes"]
@@ -91,7 +113,7 @@ def run_tiktok_fyp(page, account, plan, conn):
     comments = result["comments"]
     comment_failures = result.get("comment_failures", 0)
 
-    log_action(conn, platform, account_id, "fyp_browse", "ok", f"videos={videos}")
+    log_action(conn, platform, account_id, browse_action, "ok", f"videos={videos}")
     if likes > 0:
         log_action(conn, platform, account_id, "like", "ok", f"count={likes}")
     if like_failure_reasons:

@@ -1,7 +1,9 @@
 """TikTok actions library."""
 import random
+import re
 import time
 import uuid
+from urllib.parse import urlsplit
 
 from ai_comment import generate_ai_comment, has_video_context, read_api_key_from_env
 from core.runtime import log_action, record_fyp_video_view, update_fyp_video_interactions
@@ -297,9 +299,17 @@ def fyp_browse(
     capture_video_info=True,
     video_capture_config=None,
     ai_comment_config=None,
+    feed="foryou",
+    allow_follows=True,
 ):
-    """Browse the For You feed for approximately ``duration_minutes``."""
-    page.goto("https://www.tiktok.com/foryou", timeout=60000)
+    """Browse a TikTok feed for approximately ``duration_minutes``.
+
+    ``feed='following'`` uses the same action pipeline as ordinary warmup but
+    enters the Following feed first.  Keeping the action loop shared is
+    important: the feed task must use the same like/comment confirmation and
+    general comment pool as ordinary warmup.
+    """
+    open_tiktok_feed(page, feed)
     human_pause(3, 6)
 
     viewport = page.viewport_size or {"width": 1280, "height": 800}
@@ -324,6 +334,13 @@ def fyp_browse(
     capture_failures = 0
 
     while time.time() < end_time:
+        if feed == "following":
+            parsed = urlsplit(str(page.url))
+            if parsed.netloc.lower() not in {"www.tiktok.com", "tiktok.com"} or parsed.path.rstrip("/") != "/following":
+                raise RuntimeError("following_feed_left_during_browse")
+            videos = page.locator("video")
+            if not any(videos.nth(i).is_visible() for i in range(min(videos.count(), 12))):
+                raise RuntimeError("following_feed_video_unavailable")
         video_index = video_count + 1
         stored_video_index = video_index
         current_video_info = {}
@@ -378,7 +395,7 @@ def fyp_browse(
             else:
                 like_failure_reasons[reason] = like_failure_reasons.get(reason, 0) + 1
 
-        if follows_done < follows_target and random.random() < 0.05:
+        if allow_follows and follows_done < follows_target and random.random() < 0.05:
             follow_attempts += 1
             if try_follow(page, mouse_state):
                 follows_done += 1
@@ -442,6 +459,51 @@ def fyp_browse(
             "failures": capture_failures,
         },
     }
+
+
+def open_tiktok_feed(page, feed="foryou"):
+    """Open TikTok's For You or Following feed using visible UI labels."""
+    page.goto("https://www.tiktok.com/foryou", timeout=60000)
+    human_pause(2, 4)
+    if str(feed or "foryou").strip().lower() != "following":
+        return
+
+    labels = re.compile(r"^(Following|关注|已关注|正在关注|關注|已關注|正在關注)$", re.I)
+    navigation = page.get_by_role("navigation")
+    candidates = [
+        (page.locator('a[href="/following"], a[href="/following/"], a[href^="/following?"], a[href="https://www.tiktok.com/following"], a[href="https://www.tiktok.com/following/"]'), True),
+        (page.get_by_role("link", name=labels), True),
+        (navigation.get_by_role("tab", name=labels), False),
+        (navigation.get_by_role("button", name=labels), False),
+    ]
+    for locator, require_href in candidates:
+        try:
+            visible = [locator.nth(i) for i in range(min(locator.count(), 8)) if locator.nth(i).is_visible()]
+            # Global links must actually point to the Following feed. Author
+            # follow/unfollow buttons and text elsewhere are never candidates.
+            if require_href:
+                visible = [item for item in visible if _following_entry_href(item.get_attribute("href"))]
+        except Exception:
+            visible = []
+        # A page can also contain a follow button. Only one unambiguous
+        # navigation control is safe; ambiguous matches try the next locator.
+        if len(visible) != 1:
+            continue
+        visible[0].click(timeout=3000)
+        for _ in range(12):
+            parsed = urlsplit(str(page.url))
+            if parsed.netloc.lower() in {"www.tiktok.com", "tiktok.com"} and parsed.path.rstrip("/") == "/following":
+                return
+            page.wait_for_timeout(500)
+        raise RuntimeError(f"following_feed_navigation_unconfirmed actual_url={page.url}")
+    raise RuntimeError("following_feed_entry_not_found")
+
+
+def _following_entry_href(href):
+    parsed = urlsplit(str(href or ""))
+    return (parsed.scheme in {"", "http", "https"}
+            and (not parsed.netloc or parsed.netloc.lower() in {"www.tiktok.com", "tiktok.com"})
+            and parsed.path.rstrip("/") == "/following")
 
 
 def choose_comment_text(comments_pool, video_info, ai_comment_config, platform="tiktok"):

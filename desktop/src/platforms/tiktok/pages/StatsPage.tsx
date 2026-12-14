@@ -199,7 +199,7 @@ export function StatsPage() {
     <>
       <PageHeader
         title="统计报表"
-        description={`汇总 ${currentPlatformDefinition.localeName} 的普通养号和目标号互动统计。`}
+        description={`汇总 ${currentPlatformDefinition.localeName} 的养号与关注列表浏览、目标关注和历史目标互动统计。关注列表浏览并入养号统计。`}
         extra={
           <Space>
             <AssistantAnalyzeButton accountId={filters.accountId} timeRange={filters.timeRange} scope={filters.scope} days={filters.days} />
