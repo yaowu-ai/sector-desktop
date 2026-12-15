@@ -166,6 +166,7 @@ fn archive_actions(conn: &mut Connection, cutoff: &str) -> rusqlite::Result<usiz
             ("like", "ok") => (4, detail_count(detail, "count")),
             ("follow", "ok") => (5, detail_count(detail, "count")),
             ("comment", "ok") => (6, detail_count(detail, "count")),
+            ("repost", "ok") => (9, detail_count(detail, "count")),
             ("like", "fail") => (7, detail_count(detail, "count")),
             ("target_like", "fail") => (8, 0),
             _ => (0, 0),

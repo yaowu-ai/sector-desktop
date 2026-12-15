@@ -70,6 +70,7 @@ const COMMON_ACTIONS = [
   "like",
   "follow",
   "comment",
+  "repost",
   "target_engagement",
   "target_engage",
   "target_follow",
@@ -99,6 +100,7 @@ const ACTION_LABELS: Record<string, string> = {
   like: "点赞",
   follow: "关注",
   comment: "评论",
+  repost: "转发",
   target_engagement: "目标互动",
   target_engage: "目标互动",
   target_follow: "目标关注",
@@ -711,6 +713,12 @@ const fypVideoViewColumns: ColumnsType<FypVideoViewRecord> = [
     dataIndex: "commented",
     width: 90,
     render: (commented: boolean) => <BooleanTag value={commented} />,
+  },
+  {
+    title: "转发",
+    dataIndex: "reposted",
+    width: 90,
+    render: (reposted: boolean) => <BooleanTag value={reposted} />,
   },
   {
     title: "采集",

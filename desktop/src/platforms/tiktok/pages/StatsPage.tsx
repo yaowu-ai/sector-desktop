@@ -83,6 +83,7 @@ const EMPTY_FYP_STATS: FypStatsSummary = {
     likes: 0,
     follows: 0,
     comments: 0,
+    reposts: 0,
   },
 };
 
@@ -393,6 +394,9 @@ export function StatsPage() {
                     <Table.Summary.Cell index={7}>
                       {displayedFypStats.total.comments}
                     </Table.Summary.Cell>
+                    <Table.Summary.Cell index={8}>
+                      {displayedFypStats.total.reposts}
+                    </Table.Summary.Cell>
                   </Table.Summary.Row>
                 </Table.Summary>
               )}
@@ -468,6 +472,12 @@ const fypColumns: ColumnsType<FypAccountStats> = [
     dataIndex: "comments",
     width: 110,
     sorter: (a, b) => a.comments - b.comments,
+  },
+  {
+    title: "转发",
+    dataIndex: "reposts",
+    width: 110,
+    sorter: (a, b) => a.reposts - b.reposts,
   },
 ];
 
@@ -622,6 +632,7 @@ function filterFypStats(
       likes: sum.likes + row.likes,
       follows: sum.follows + row.follows,
       comments: sum.comments + row.comments,
+      reposts: sum.reposts + row.reposts,
     }),
     EMPTY_FYP_STATS.total,
   );
@@ -736,6 +747,7 @@ function buildCsvRows(
       "likes",
       "follows",
       "comments",
+      "reposts",
       "related",
     ],
   ];
@@ -752,6 +764,7 @@ function buildCsvRows(
       String(row.likes),
       String(row.follows),
       String(row.comments),
+      String(row.reposts),
       "",
     ]);
   }
@@ -768,6 +781,7 @@ function buildCsvRows(
       String(row.likes),
       String(row.follows),
       String(row.comments),
+      "",
       row.handles.map((handle) => `@${handle}`).join(" "),
     ]);
   }
@@ -784,6 +798,7 @@ function buildCsvRows(
       String(row.likes),
       String(row.follows),
       String(row.comments),
+      "",
       row.accounts.join(" "),
     ]);
   }

@@ -65,6 +65,8 @@ const DEFAULT_TARGET_SETTINGS: TargetEngagementSettings = {
   followingFeedEnabled: false,
   followingBrowseMinutes: [5, 10],
   followingLikeProbability: 0.35,
+  followingRepostEnabled: false,
+  followingRepostProbability: 0.1,
   firstRunLatestN: 1,
   maxVideosPerRun: 3,
   likeProbability: 0.8,
@@ -103,6 +105,7 @@ export function TargetEngagementPage({
 
   const followEnabled = Form.useWatch("followTaskEnabled", form);
   const followingFeedEnabled = Form.useWatch("followingFeedEnabled", form);
+  const followingRepostEnabled = Form.useWatch("followingRepostEnabled", form);
   const formValues = Form.useWatch([], form);
   const selectedParticipants = Form.useWatch("participants", form) ?? [];
 
@@ -277,6 +280,11 @@ export function TargetEngagementPage({
           <Descriptions.Item label="点赞概率">
             {formatPercent(settings.followingLikeProbability)}
           </Descriptions.Item>
+          <Descriptions.Item label="转发">
+            {settings.followingRepostEnabled
+              ? `开启，概率 ${formatPercent(settings.followingRepostProbability)}`
+              : "关闭"}
+          </Descriptions.Item>
           <Descriptions.Item label="评论配置">
             沿用普通养号通用评论池和 AI 评论配置
           </Descriptions.Item>
@@ -297,7 +305,7 @@ export function TargetEngagementPage({
       const values = normalizeTargetSettings(form.getFieldsValue(true));
       const fields = taskType === "target_follow"
         ? ["handles", "participants", "followProbability"]
-        : ["participants", "followingLikeProbability", ["followingBrowseMinutes", 0], ["followingBrowseMinutes", 1]];
+        : ["participants", "followingLikeProbability", "followingRepostEnabled", "followingRepostProbability", ["followingBrowseMinutes", 0], ["followingBrowseMinutes", 1]];
       await form.validateFields(fields);
       await saveTargetEngagementSettings(values, currentPlatform);
       const accountIds = participants.map((account) => account.id);
@@ -510,6 +518,38 @@ export function TargetEngagementPage({
                           <InputNumber min={0} step={0.5} precision={1} className="full-width" placeholder="最大" disabled={!followingFeedEnabled} />
                         </Form.Item>
                       </Space.Compact>
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} md={12}>
+                    <Form.Item
+                      name="followingRepostEnabled"
+                      label="关注列表转发开关"
+                      valuePropName="checked"
+                    >
+                      <Switch
+                        checkedChildren="开启"
+                        unCheckedChildren="关闭"
+                        disabled={!followingFeedEnabled}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} md={12}>
+                    <Form.Item
+                      name="followingRepostProbability"
+                      label="关注列表转发概率"
+                      rules={[
+                        { required: true, message: "请输入转发概率" },
+                        { type: "number", min: 0, max: 1, message: "概率必须在 0 到 1 之间" },
+                      ]}
+                    >
+                      <InputNumber
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        precision={2}
+                        className="full-width"
+                        disabled={!followingFeedEnabled || !followingRepostEnabled}
+                      />
                     </Form.Item>
                   </Col>
                   <Col xs={24} md={12}>
@@ -760,6 +800,12 @@ function normalizeTargetSettings(
     ],
     followingLikeProbability: Number(
       settings?.followingLikeProbability ?? DEFAULT_TARGET_SETTINGS.followingLikeProbability,
+    ),
+    followingRepostEnabled: Boolean(
+      settings?.followingRepostEnabled ?? DEFAULT_TARGET_SETTINGS.followingRepostEnabled,
+    ),
+    followingRepostProbability: Number(
+      settings?.followingRepostProbability ?? DEFAULT_TARGET_SETTINGS.followingRepostProbability,
     ),
     firstRunLatestN: normalizeInteger(
       settings?.firstRunLatestN,

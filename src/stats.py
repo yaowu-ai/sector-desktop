@@ -64,7 +64,7 @@ def aggregate(since=None):
             stats[account_id] = {
                 "ok": 0, "err": 0, "skip": 0,
                 "videos": 0, "likes": 0, "like_failures": 0,
-                "follows": 0, "comments": 0,
+                "follows": 0, "comments": 0, "reposts": 0,
             }
         s = stats[account_id]
 
@@ -83,19 +83,21 @@ def aggregate(since=None):
             s["follows"] += parse_count(detail, "count")
         elif action == "comment" and status == "ok":
             s["comments"] += parse_count(detail, "count")
+        elif action == "repost" and status == "ok":
+            s["reposts"] += parse_count(detail, "count")
 
     for account_id, kind, events, value, _handle in archived:
         s = stats.setdefault(account_id, {
             "ok": 0, "err": 0, "skip": 0, "videos": 0, "likes": 0,
-            "like_failures": 0, "follows": 0, "comments": 0,
+            "like_failures": 0, "follows": 0, "comments": 0, "reposts": 0,
         })
         if kind == 1:
             s["ok"] += events
             s["videos"] += value
         elif kind in (2, 3):
             s[{2: "err", 3: "skip"}[kind]] += events
-        elif kind in (4, 5, 6, 7):
-            s[{4: "likes", 5: "follows", 6: "comments", 7: "like_failures"}[kind]] += value
+        elif kind in (4, 5, 6, 7, 9):
+            s[{4: "likes", 5: "follows", 6: "comments", 7: "like_failures", 9: "reposts"}[kind]] += value
     return stats
 
 
@@ -255,7 +257,7 @@ def print_table(stats, title):
     print(title)
     print("=" * 92)
     print(f"{'Account':<15} {'OK':>5} {'ERR':>5} {'SKIP':>5} {'Videos':>8} "
-          f"{'Likes':>7} {'LikeFail':>8} {'Follows':>8} {'Cmts':>6}")
+          f"{'Likes':>7} {'LikeFail':>8} {'Follows':>8} {'Cmts':>6} {'Repost':>7}")
     print("-" * 92)
 
     if not stats:
@@ -265,12 +267,12 @@ def print_table(stats, title):
 
     totals = {"ok": 0, "err": 0, "skip": 0, "videos": 0,
               "likes": 0, "like_failures": 0,
-              "follows": 0, "comments": 0}
+              "follows": 0, "comments": 0, "reposts": 0}
     for acc_id in sorted(stats.keys()):
         s = stats[acc_id]
         print(f"{acc_id:<15} {s['ok']:>5} {s['err']:>5} {s['skip']:>5} "
               f"{s['videos']:>8} {s['likes']:>7} {s['like_failures']:>8} "
-              f"{s['follows']:>8} {s['comments']:>6}")
+              f"{s['follows']:>8} {s['comments']:>6} {s['reposts']:>7}")
         for k in totals:
             totals[k] += s[k]
 
@@ -278,7 +280,7 @@ def print_table(stats, title):
     print(f"{'Total':<15} {totals['ok']:>5} {totals['err']:>5} {totals['skip']:>5} "
           f"{totals['videos']:>8} {totals['likes']:>7} "
           f"{totals['like_failures']:>8} {totals['follows']:>8} "
-          f"{totals['comments']:>6}")
+          f"{totals['comments']:>6} {totals['reposts']:>7}")
     print("=" * 92)
 
 
@@ -316,7 +318,7 @@ def target_summary_json(by_account, by_handle, scope, since):
 def fyp_summary_json(stats, scope, since):
     totals = {"ok": 0, "err": 0, "skip": 0, "videos": 0,
               "likes": 0, "like_failures": 0,
-              "follows": 0, "comments": 0}
+              "follows": 0, "comments": 0, "reposts": 0}
     by_account = []
     for account_id, values in sorted(stats.items()):
         row = {"account_id": account_id, **values}

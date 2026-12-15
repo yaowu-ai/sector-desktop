@@ -139,6 +139,8 @@ struct TargetAccountsYaml {
     following_feed_enabled: Option<bool>,
     following_browse_minutes: Option<[f64; 2]>,
     following_like_probability: Option<f64>,
+    following_repost_enabled: Option<bool>,
+    following_repost_probability: Option<f64>,
     first_run_latest_n: Option<i64>,
     max_videos_per_run: Option<i64>,
     like_probability: Option<f64>,
@@ -298,6 +300,8 @@ pub struct TargetEngagementPayload {
     pub following_feed_enabled: bool,
     pub following_browse_minutes: [f64; 2],
     pub following_like_probability: f64,
+    pub following_repost_enabled: bool,
+    pub following_repost_probability: f64,
     pub first_run_latest_n: i64,
     pub max_videos_per_run: i64,
     pub like_probability: f64,
@@ -668,6 +672,8 @@ pub struct TargetEngagementSettings {
     following_feed_enabled: bool,
     following_browse_minutes: [f64; 2],
     following_like_probability: f64,
+    following_repost_enabled: bool,
+    following_repost_probability: f64,
     first_run_latest_n: i64,
     max_videos_per_run: i64,
     like_probability: f64,
@@ -3251,6 +3257,11 @@ fn validate_target_accounts(
         target.following_like_probability,
         errors,
     );
+    validate_optional_probability(
+        &format!("{}.following_repost_probability", base_path),
+        target.following_repost_probability,
+        errors,
+    );
 
     validate_optional_positive(
         &format!("{}.first_run_latest_n", base_path),
@@ -4126,6 +4137,15 @@ fn target_payload_to_yaml_mapping(payload: &TargetEngagementPayload) -> Result<M
             .map_err(|err| format!("failed to serialize following_like_probability: {}", err))?,
     );
     target_mapping.insert(
+        Value::String("following_repost_enabled".to_string()),
+        Value::Bool(payload.following_repost_enabled),
+    );
+    target_mapping.insert(
+        Value::String("following_repost_probability".to_string()),
+        serde_yaml::to_value(payload.following_repost_probability)
+            .map_err(|err| format!("failed to serialize following_repost_probability: {}", err))?,
+    );
+    target_mapping.insert(
         Value::String("first_run_latest_n".to_string()),
         serde_yaml::to_value(payload.first_run_latest_n)
             .map_err(|err| format!("failed to serialize first_run_latest_n: {}", err))?,
@@ -4612,6 +4632,8 @@ fn map_target_engagement(target: Option<&TargetAccountsYaml>) -> Option<TargetEn
             .following_like_probability
             .or(target.like_probability)
             .unwrap_or(0.35),
+        following_repost_enabled: target.following_repost_enabled.unwrap_or(false),
+        following_repost_probability: target.following_repost_probability.unwrap_or(0.0),
         first_run_latest_n: target.first_run_latest_n.unwrap_or(0),
         max_videos_per_run: target.max_videos_per_run.unwrap_or(0),
         like_probability: target.like_probability.unwrap_or(0.0),

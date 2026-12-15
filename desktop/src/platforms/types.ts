@@ -68,6 +68,12 @@ export interface PlatformDefaultConfig {
     enabled: boolean
     handles: string[]
     participants: string[]
+    followTaskEnabled: boolean
+    followingFeedEnabled: boolean
+    followingBrowseMinutes: [number, number]
+    followingLikeProbability: number
+    followingRepostEnabled: boolean
+    followingRepostProbability: number
     firstRunLatestN: number
     maxVideosPerRun: number
     likeProbability: number

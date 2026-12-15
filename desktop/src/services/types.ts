@@ -304,6 +304,8 @@ export interface TargetEngagementSettings {
   followingFeedEnabled: boolean
   followingBrowseMinutes: [number, number]
   followingLikeProbability: number
+  followingRepostEnabled: boolean
+  followingRepostProbability: number
   // Legacy target-video fields are retained for config migration/old records.
   firstRunLatestN: number
   maxVideosPerRun: number
@@ -372,6 +374,7 @@ export interface FypAccountStats {
   likes: number
   follows: number
   comments: number
+  reposts: number
 }
 
 export interface FypStatsTotal {
@@ -383,6 +386,7 @@ export interface FypStatsTotal {
   likes: number
   follows: number
   comments: number
+  reposts: number
 }
 
 export interface FypStatsSummary {
@@ -741,6 +745,7 @@ export interface FypVideoViewRecord {
   liked: boolean
   followed: boolean
   commented: boolean
+  reposted: boolean
   captureStatus: string
   captureError: string
   rawSource: string

@@ -42,6 +42,7 @@ pub struct FypAccountStats {
     likes: usize,
     follows: usize,
     comments: usize,
+    reposts: usize,
 }
 
 #[derive(Debug, Serialize, Clone, Default)]
@@ -55,6 +56,7 @@ pub struct FypStatsTotal {
     likes: usize,
     follows: usize,
     comments: usize,
+    reposts: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -121,6 +123,7 @@ pub struct FypVideoViewRecord {
     liked: bool,
     followed: bool,
     commented: bool,
+    reposted: bool,
     capture_status: String,
     capture_error: String,
     raw_source: String,
@@ -491,6 +494,7 @@ fn collect_fyp_stats(conn: &Connection, start_ts: Option<&str>, end_ts: Option<&
             ("like", "ok") => entry.likes += parse_detail_count(&detail, "count"),
             ("follow", "ok") => entry.follows += parse_detail_count(&detail, "count"),
             ("comment", "ok") => entry.comments += parse_detail_count(&detail, "count"),
+            ("repost", "ok") => entry.reposts += parse_detail_count(&detail, "count"),
             _ => {}
         }
     }
@@ -511,7 +515,7 @@ fn collect_fyp_stats(conn: &Connection, start_ts: Option<&str>, end_ts: Option<&
                 1 => { entry.ok += events; entry.videos += value; },
                 2 => entry.err += events, 3 => entry.skip += events,
                 4 => entry.likes += value, 5 => entry.follows += value,
-                6 => entry.comments += value, _ => {},
+                6 => entry.comments += value, 9 => entry.reposts += value, _ => {},
             }
         }
     }
@@ -527,6 +531,7 @@ fn collect_fyp_stats(conn: &Connection, start_ts: Option<&str>, end_ts: Option<&
             likes: stats.likes,
             follows: stats.follows,
             comments: stats.comments,
+            reposts: stats.reposts,
         })
         .collect::<Vec<_>>();
     account_rows.sort_by(|left, right| left.account_id.cmp(&right.account_id));
@@ -655,10 +660,15 @@ fn query_fyp_video_view_rows(
     let query_limit = limit.saturating_mul(5).clamp(1, 5000) as i64;
 
     let platform_expr = platform_select_expr(&conn, "fyp_video_views", "account_id")?;
+    let reposted_expr = if table_column_exists(conn, "fyp_video_views", "reposted")? {
+        "COALESCE(reposted, 0)"
+    } else {
+        "0"
+    };
     let query = format!(
         "SELECT id, {}, account_id, session_id, video_index, video_id, video_url,
                 author_handle, author_name, title, description, watch_seconds,
-                liked, followed, commented, capture_status, capture_error, raw_source,
+                liked, followed, commented, {}, capture_status, capture_error, raw_source,
                 collected_at, updated_at
              FROM fyp_video_views
              WHERE (?1 IS NULL OR {} = ?1)
@@ -671,7 +681,7 @@ fn query_fyp_video_view_rows(
                AND (?7 IS NULL OR commented = ?7)
              ORDER BY collected_at DESC, id DESC
              LIMIT ?8",
-        platform_expr, platform_expr,
+        platform_expr, reposted_expr, platform_expr,
     );
     let mut stmt = conn
         .prepare(&query)
@@ -705,14 +715,15 @@ fn query_fyp_video_view_rows(
                     liked: row.get::<_, i64>(12)? != 0,
                     followed: row.get::<_, i64>(13)? != 0,
                     commented: row.get::<_, i64>(14)? != 0,
-                    capture_status: row.get(15)?,
+                    reposted: row.get::<_, i64>(15)? != 0,
+                    capture_status: row.get(16)?,
                     capture_error: redact_line(
-                        &row.get::<_, Option<String>>(16)?.unwrap_or_default(),
+                        &row.get::<_, Option<String>>(17)?.unwrap_or_default(),
                         &[],
                     ),
-                    raw_source: row.get::<_, Option<String>>(17)?.unwrap_or_default(),
-                    collected_at: row.get(18)?,
-                    updated_at: row.get(19)?,
+                    raw_source: row.get::<_, Option<String>>(18)?.unwrap_or_default(),
+                    collected_at: row.get(19)?,
+                    updated_at: row.get(20)?,
                 })
             },
         )
@@ -1245,6 +1256,7 @@ struct ActionStatsAccumulator {
     likes: usize,
     follows: usize,
     comments: usize,
+    reposts: usize,
 }
 
 #[derive(Default)]
@@ -1828,6 +1840,7 @@ fn total_fyp_stats(rows: &[FypAccountStats]) -> FypStatsTotal {
             total.likes += row.likes;
             total.follows += row.follows;
             total.comments += row.comments;
+            total.reposts += row.reposts;
             total
         },
     )
@@ -2147,6 +2160,22 @@ mod tests {
         assert_eq!(rows[0].title, "First title");
         assert!(rows[0].liked);
         assert!(!rows[0].commented);
+        assert!(!rows[0].reposted);
+
+        conn.execute("ALTER TABLE fyp_video_views ADD COLUMN reposted INTEGER DEFAULT 0", [])
+            .expect("repost column should be added");
+        conn.execute("UPDATE fyp_video_views SET reposted=1 WHERE video_id='100'", [])
+            .expect("repost flag should update");
+        let reposted_rows = query_fyp_video_view_rows(
+            &conn,
+            &FypVideoViewFilter {
+                platform: Some("tiktok".to_string()),
+                account_id: Some("acct_1".to_string()),
+                start_ts: None, end_ts: None, has_title: Some(true),
+                liked: Some(true), commented: None, limit: Some(50),
+            },
+        ).expect("reposted fyp video rows should query");
+        assert!(reposted_rows[0].reposted);
 
         let no_title_rows = query_fyp_video_view_rows(
             &conn,

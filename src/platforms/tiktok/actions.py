@@ -19,6 +19,19 @@ LIKE_BUTTON_SELECTORS = (
     'button:has([data-e2e="like-icon"])',
     '[data-e2e="like-icon"]',
 )
+SHARE_BUTTON_SELECTORS = (
+    '[data-e2e="share-icon"]',
+    '[data-e2e="share-button"]',
+    'button[aria-label*="Share" i]',
+    'button[aria-label*="分享"]',
+)
+SHARE_DIALOG_NAME = re.compile(r"^(Share to|分享至|分享到|分享给|分享給)$", re.I)
+REPOST_NAME = re.compile(r"^(Repost|转发|轉發)$", re.I)
+REMOVE_REPOST_NAME = re.compile(
+    r"^(Remove repost|Undo repost|取消转发|移除转发|取消轉發|移除轉發)$",
+    re.I,
+)
+REPOST_SUCCESS_NAME = re.compile(r"^(Reposted|已转发|已轉發)$", re.I)
 FOLLOWING_NO_NEW_RETRIES = 3
 
 
@@ -177,6 +190,141 @@ def _following_video_state(page):
         return video_id, toggle_state(control, "like")
     except Exception:
         return None, None
+
+
+def _find_active_share_button(page, video_id):
+    for selector in SHARE_BUTTON_SELECTORS:
+        control = _find_active_button(page, selector)
+        if control is None:
+            continue
+        control = _nearest_button(control)
+        if _feed_like_video_id(control) == video_id:
+            return control
+    return None
+
+
+def _unique_visible(locator, limit=12):
+    try:
+        visible = [locator.nth(index) for index in range(min(locator.count(), limit))
+                   if locator.nth(index).is_visible()]
+        return visible[0] if len(visible) == 1 else None
+    except Exception:
+        return None
+
+
+def _share_dialog(page):
+    dialog = _unique_visible(page.get_by_role("dialog"), limit=6)
+    if dialog is not None:
+        return dialog
+    title = _unique_visible(page.get_by_text(SHARE_DIALOG_NAME), limit=6)
+    if title is not None:
+        try:
+            root = title.locator(
+                'xpath=ancestor-or-self::*[@role="dialog" or @aria-modal="true"][1]'
+            ).first
+            if root.count() and root.is_visible():
+                return root
+        except Exception:
+            pass
+    return _unique_visible(
+        page.locator(
+            '[aria-modal="true"], div[class*="ShareModal"], '
+            'div[class*="DivShareContainer"], div[class*="share-modal"]'
+        ),
+        limit=12,
+    )
+
+
+def _dialog_action(dialog, name):
+    control = _unique_visible(dialog.get_by_role("button", name=name), limit=8)
+    if control is not None:
+        return control
+    text = _unique_visible(dialog.get_by_text(name), limit=8)
+    if text is None:
+        return None
+    try:
+        clickable = text.locator(
+            'xpath=ancestor-or-self::*[self::button or @role="button"][1]'
+        ).first
+        return clickable if clickable.count() else text
+    except Exception:
+        return text
+
+
+def _repost_dialog_state(dialog):
+    if dialog is None:
+        return "missing", None
+    remove = _dialog_action(dialog, REMOVE_REPOST_NAME)
+    repost = _dialog_action(dialog, REPOST_NAME)
+    if remove is not None and repost is None:
+        return "already_reposted", remove
+    if repost is not None and remove is None:
+        return "available", repost
+    return "unknown", None
+
+
+def _open_repost_dialog(page, share):
+    click_failed = False
+    try:
+        share.click(timeout=2500)
+    except Exception:
+        click_failed = True
+    for _ in range(8):
+        state, control = _repost_dialog_state(_share_dialog(page))
+        if state in {"available", "already_reposted"}:
+            return state, control
+        page.wait_for_timeout(250)
+    return ("share_click_failed" if click_failed else "repost_not_available"), None
+
+
+def _close_share_dialog(page):
+    try:
+        page.keyboard.press("Escape")
+    except Exception:
+        pass
+
+
+def _repost_confirmed(page, video_id):
+    for _ in range(6):
+        toast = _unique_visible(page.get_by_text(REPOST_SUCCESS_NAME), limit=8)
+        state, _ = _repost_dialog_state(_share_dialog(page))
+        if toast is not None or state == "already_reposted":
+            _close_share_dialog(page)
+            return True
+        page.wait_for_timeout(300)
+    share = _find_active_share_button(page, video_id)
+    if share is None:
+        return False
+    state, _ = _open_repost_dialog(page, share)
+    _close_share_dialog(page)
+    return state == "already_reposted"
+
+
+def try_repost_with_detail(page, video_id, *, attempted_reposts=None):
+    """Repost one Following video at most once and verify without retoggling."""
+    if not video_id:
+        return False, "video_identity_unknown"
+    if attempted_reposts is not None and video_id in attempted_reposts:
+        return False, "already_attempted"
+    share = _find_active_share_button(page, video_id)
+    if share is None:
+        return False, "share_button_not_found"
+    if attempted_reposts is not None:
+        attempted_reposts.add(video_id)
+    state, control = _open_repost_dialog(page, share)
+    if state == "already_reposted":
+        _close_share_dialog(page)
+        return False, "already_reposted"
+    if state != "available" or control is None:
+        _close_share_dialog(page)
+        return False, state
+    try:
+        control.click(timeout=2500)
+    except Exception:
+        pass  # The click may have landed. Confirm state without clicking again.
+    if _repost_confirmed(page, video_id):
+        return True, "reposted"
+    return False, "state_unconfirmed"
 
 
 def try_like(page, mouse_state):
@@ -364,6 +512,9 @@ def fyp_browse(
     feed="foryou",
     allow_follows=True,
     attempted_likes=None,
+    repost_enabled=False,
+    repost_prob=0.0,
+    attempted_reposts=None,
 ):
     """Browse a TikTok feed for approximately ``duration_minutes``.
 
@@ -387,11 +538,16 @@ def fyp_browse(
     follow_attempts = 0
     comments_done = 0
     comment_attempts = 0
+    reposts_done = 0
+    repost_attempts = 0
+    repost_failure_reasons = {}
+    repost_skip_reasons = {}
     comments_pool = comments_pool or []
     video_capture_config = video_capture_config or {}
     ai_comment_config = ai_comment_config or {}
     ai_comment_enabled = bool(ai_comment_config.get("enabled"))
     attempted_likes = set() if attempted_likes is None else attempted_likes
+    attempted_reposts = set() if attempted_reposts is None else attempted_reposts
     capture_enabled = bool(capture_video_info and conn is not None and account_id)
     capture_session_id = uuid.uuid4().hex
     capture_records = 0
@@ -466,6 +622,7 @@ def fyp_browse(
         liked_current = False
         followed_current = False
         commented_current = False
+        reposted_current = False
 
         if random.random() < like_prob:
             like_attempts += 1
@@ -504,7 +661,23 @@ def fyp_browse(
                 commented_current = True
                 human_pause(1.0, 2.5)
 
-        if capture_enabled and (liked_current or followed_current or commented_current):
+        if feed == "following" and repost_enabled and random.random() < repost_prob:
+            repost_attempts += 1
+            reposted, reason = try_repost_with_detail(
+                page, video_id, attempted_reposts=attempted_reposts,
+            )
+            if reposted:
+                reposts_done += 1
+                reposted_current = True
+                human_pause(0.8, 1.8)
+            elif reason in {"already_reposted", "already_attempted", "repost_not_available"}:
+                repost_attempts -= 1
+                repost_skip_reasons[reason] = repost_skip_reasons.get(reason, 0) + 1
+                reposted_current = reason == "already_reposted"
+            else:
+                repost_failure_reasons[reason] = repost_failure_reasons.get(reason, 0) + 1
+
+        if capture_enabled and (liked_current or followed_current or commented_current or reposted_current):
             if not update_fyp_video_interactions(
                 conn,
                 platform,
@@ -514,6 +687,7 @@ def fyp_browse(
                 liked=liked_current if liked_current else None,
                 followed=followed_current if followed_current else None,
                 commented=commented_current if commented_current else None,
+                reposted=reposted_current if reposted_current else None,
             ):
                 capture_failures += 1
 
@@ -536,6 +710,11 @@ def fyp_browse(
         "comments": comments_done,
         "comment_attempts": comment_attempts,
         "comment_failures": max(0, comment_attempts - comments_done),
+        "reposts": reposts_done,
+        "repost_attempts": repost_attempts,
+        "repost_failures": max(0, repost_attempts - reposts_done),
+        "repost_failure_reasons": repost_failure_reasons,
+        "repost_skip_reasons": repost_skip_reasons,
         **({"end_reason": following_end_reason} if feed == "following" else {}),
         "video_capture": {
             "enabled": capture_enabled,
