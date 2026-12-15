@@ -60,6 +60,7 @@ class ScheduledPipelineTests(unittest.TestCase):
         self.assertEqual([c[0] for c in order.mock_calls], ["fyp", "following"])
         self.assertIs(self.fyp.call_args.args[0], self.following.call_args.args[0])
         self.assertEqual(self.following.call_args.args, (self.page, self.account, self.config, self.conn))
+        self.assertIs(self.following.call_args.kwargs["attempted_likes"], self.fyp.call_args.args[2]["attempted_likes"])
         self.assertEqual((result["videos"], result["likes"], result["comments"]), (8, 2, 1))
         self.assertEqual((result["following_videos"], result["following_likes"], result["following_comments"]), (3, 1, 2))
         self.provider.start_session.assert_called_once()

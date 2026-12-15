@@ -102,6 +102,7 @@ def run_tiktok_fyp(page, account, plan, conn):
         capture_video_info=bool((plan.get("video_capture") or {}).get("enabled", True)),
         video_capture_config=plan.get("video_capture") or {},
         ai_comment_config=plan.get("ai_comment") or {},
+        attempted_likes=plan.get("attempted_likes"),
         **({"feed": "following", "allow_follows": False} if feed == "following" else {}),
     )
     videos = result["videos"]
@@ -113,7 +114,10 @@ def run_tiktok_fyp(page, account, plan, conn):
     comments = result["comments"]
     comment_failures = result.get("comment_failures", 0)
 
-    log_action(conn, platform, account_id, browse_action, "ok", f"videos={videos}")
+    completion = f"videos={videos}"
+    if feed == "following":
+        completion += f" end_reason={result.get('end_reason', 'duration_limit')}"
+    log_action(conn, platform, account_id, browse_action, "ok", completion)
     if likes > 0:
         log_action(conn, platform, account_id, "like", "ok", f"count={likes}")
     if like_failure_reasons:
@@ -148,4 +152,5 @@ def run_tiktok_fyp(page, account, plan, conn):
         "like_failures": like_failures,
         "follows": follows,
         "comments": comments,
+        **({"end_reason": result.get("end_reason", "duration_limit")} if feed == "following" else {}),
     }

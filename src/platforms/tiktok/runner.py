@@ -270,6 +270,8 @@ def run_session(account, config, conn, *, task_type=None):
         return run_tiktok_publication_session(account, config, conn, task_type)
 
     plan = build_fyp_plan(account, config) if task_type in {"fyp", "full"} or scheduled else None
+    if plan is not None:
+        plan["attempted_likes"] = set()
     duration = plan["duration"] if plan else 0.0
 
     summary = {
@@ -367,7 +369,9 @@ def run_session(account, config, conn, *, task_type=None):
 
             summary["status"] = "ok"
             if task_type == "scheduler_following_feed_engagement":
-                following = run_following_feed_engagement(page, account, config, conn)
+                following = run_following_feed_engagement(
+                    page, account, config, conn, attempted_likes=plan["attempted_likes"],
+                )
                 summary["following_outcome"] = following.get("outcome", "skipped")
                 summary["following_videos"] = following["videos"]
                 summary["following_likes"] = following["likes"]
