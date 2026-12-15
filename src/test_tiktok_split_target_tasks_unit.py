@@ -104,6 +104,7 @@ class SplitTargetTaskTests(unittest.TestCase):
         page.locator.return_value.count.return_value = 1
         page.locator.return_value.nth.return_value.is_visible.return_value = True
         with patch.object(actions, "open_tiktok_feed"), \
+                patch.object(actions, "_following_video_state", return_value=("101", False)), \
                 patch.object(actions, "human_pause"), patch.object(actions.time, "sleep"), \
                 patch.object(actions.time, "time", side_effect=[0, 0, 120]), \
                 patch.object(actions.random, "random", return_value=0), \

@@ -9,6 +9,7 @@ from ai_comment import generate_ai_comment, has_video_context, read_api_key_from
 from core.runtime import log_action, record_fyp_video_view, update_fyp_video_interactions
 from human_mouse import MouseState, human_click_locator
 from platforms.tiktok.video_info import capture_active_video_info
+from platforms.tiktok.target_page import toggle_state
 
 LIKE_BUTTON_SELECTORS = (
     'button[aria-label*="Like" i]',
@@ -18,6 +19,7 @@ LIKE_BUTTON_SELECTORS = (
     'button:has([data-e2e="like-icon"])',
     '[data-e2e="like-icon"]',
 )
+FOLLOWING_NO_NEW_RETRIES = 3
 
 
 def human_pause(min_s=1.0, max_s=3.0):
@@ -89,32 +91,92 @@ def _scroll_to_next_video(page, viewport, mouse_state):
         page.keyboard.press("ArrowDown")
 
 
-def try_like_with_detail(page, mouse_state):
+def try_like_with_detail(page, mouse_state, *, attempted_likes=None):
     """Like the visible video. Returns (success, reason)."""
     btn = _find_active_like_button(page)
     if btn is None:
         return False, "button_not_found"
 
     try:
-        if btn.get_attribute("aria-pressed", timeout=500) == "true":
-            return False, "already_liked"
-    except Exception:
-        pass
-
-    if not human_click_locator(page, btn, mouse_state):
-        return False, "click_failed"
-
-    time.sleep(random.uniform(0.4, 0.9))
-
-    try:
-        btn_after = _find_active_like_button(page)
-        if btn_after is None:
+        # Pin this node so a changing feed locator cannot click the next video.
+        btn = btn.element_handle(timeout=500)
+        if btn is None:
             return False, "button_not_found"
-        if btn_after.get_attribute("aria-pressed", timeout=500) == "true":
-            return True, "liked"
+        state = toggle_state(btn, "like")
+        if state is True:
+            if attempted_likes is not None:
+                video_id = _feed_like_video_id(btn)
+                if video_id is not None:
+                    attempted_likes.add(video_id)
+            return False, "already_liked"
+        if state is not False:
+            return False, "state_unknown"
+        video_id = _feed_like_video_id(btn)
+        if video_id is None:
+            return False, "video_identity_unknown"
+        if attempted_likes is not None and video_id in attempted_likes:
+            return False, "already_attempted"
+        # Mark before dispatch: a timeout may occur after a successful click.
+        if attempted_likes is not None:
+            attempted_likes.add(video_id)
+        try:
+            btn.click(timeout=2000)
+        except Exception:
+            pass  # Observe the outcome; never click again to confirm it.
+        confirmed = 0
+        for _ in range(4):
+            time.sleep(0.3)
+            current = _find_active_like_button(page)
+            if current is None:
+                return False, "button_not_found"
+            if _feed_like_video_id(current) != video_id:
+                return False, "video_changed"
+            confirmed = confirmed + 1 if toggle_state(current, "like") is True else 0
+            if confirmed >= 2:
+                return True, "liked"
         return False, "state_unchanged"
     except Exception:
-        return False, "state_unchanged"
+        return False, "state_unknown"
+
+
+def _feed_like_video_id(control):
+    """Read an unambiguous video id from the same card as the like button."""
+    value = control.evaluate("""el => {
+      // feedVideoIdentity: avoid document-wide links to unrelated videos.
+      if (!el.isConnected) return null;
+      for (let root = el, depth = 0; root && depth < 12; root = root.parentElement, depth++) {
+        if (['BODY', 'HTML'].includes(root.tagName)) break;
+        if (!root.querySelector('video')) continue;
+        const ids = new Set();
+        for (const attr of ['data-video-id', 'data-item-id']) {
+          const id = root.getAttribute(attr);
+          if (id && /^\\d+$/.test(id)) ids.add(id);
+        }
+        for (const link of root.querySelectorAll('a[href*="/video/"]')) {
+          try {
+            const url = new URL(link.href, location.href);
+            const match = url.pathname.match(/^\\/@[^/]+\\/video\\/(\\d+)\\/?$/);
+            if (['www.tiktok.com', 'tiktok.com'].includes(url.hostname) && match) ids.add(match[1]);
+          } catch (_) {}
+        }
+        if (ids.size === 1) return [...ids][0];
+        if (ids.size > 1) return null;
+      }
+      return null;
+    }""")
+    return str(value) if value is not None and str(value).isdigit() else None
+
+
+def _following_video_state(page):
+    """Identify the active Following card independently of detail capture."""
+    try:
+        control = _find_active_like_button(page)
+        if control is None:
+            return None, None
+        video_id = _feed_like_video_id(control)
+        return video_id, toggle_state(control, "like")
+    except Exception:
+        return None, None
 
 
 def try_like(page, mouse_state):
@@ -301,6 +363,7 @@ def fyp_browse(
     ai_comment_config=None,
     feed="foryou",
     allow_follows=True,
+    attempted_likes=None,
 ):
     """Browse a TikTok feed for approximately ``duration_minutes``.
 
@@ -328,19 +391,38 @@ def fyp_browse(
     video_capture_config = video_capture_config or {}
     ai_comment_config = ai_comment_config or {}
     ai_comment_enabled = bool(ai_comment_config.get("enabled"))
+    attempted_likes = set() if attempted_likes is None else attempted_likes
     capture_enabled = bool(capture_video_info and conn is not None and account_id)
     capture_session_id = uuid.uuid4().hex
     capture_records = 0
     capture_failures = 0
+    seen_following_videos = set()
+    following_no_new = 0
+    following_end_reason = "duration_limit"
 
     while time.time() < end_time:
         if feed == "following":
             parsed = urlsplit(str(page.url))
             if parsed.netloc.lower() not in {"www.tiktok.com", "tiktok.com"} or parsed.path.rstrip("/") != "/following":
                 raise RuntimeError("following_feed_left_during_browse")
-            videos = page.locator("video")
-            if not any(videos.nth(i).is_visible() for i in range(min(videos.count(), 12))):
-                raise RuntimeError("following_feed_video_unavailable")
+            video_id, liked_state = _following_video_state(page)
+            if (video_id is None or liked_state is not False
+                    or video_id in seen_following_videos or video_id in attempted_likes):
+                if video_id is not None and liked_state is True:
+                    seen_following_videos.add(video_id)
+                following_no_new += 1
+                if following_no_new > FOLLOWING_NO_NEW_RETRIES:
+                    following_end_reason = "no_new_eligible_videos"
+                    break
+                # Scrolling alone does not prove a transition. Wait for lazy
+                # loading, then identify the card again before watching it.
+                _scroll_to_next_video(page, viewport, mouse_state)
+                human_pause(1, 3)
+                continue
+            following_no_new = 0
+            # Even probability-skipped or failed actions must not cause the
+            # same Following video to be watched/commented on again.
+            seen_following_videos.add(video_id)
         video_index = video_count + 1
         stored_video_index = video_index
         current_video_info = {}
@@ -387,13 +469,15 @@ def fyp_browse(
 
         if random.random() < like_prob:
             like_attempts += 1
-            liked, reason = try_like_with_detail(page, mouse_state)
+            liked, reason = try_like_with_detail(page, mouse_state, attempted_likes=attempted_likes)
             if liked:
                 likes_done += 1
                 liked_current = True
                 human_pause(0.3, 1.0)
-            else:
+            elif reason not in {"already_liked", "already_attempted"}:
                 like_failure_reasons[reason] = like_failure_reasons.get(reason, 0) + 1
+            else:
+                like_attempts -= 1  # Already-liked/attempted videos are skips.
 
         if allow_follows and follows_done < follows_target and random.random() < 0.05:
             follow_attempts += 1
@@ -452,6 +536,7 @@ def fyp_browse(
         "comments": comments_done,
         "comment_attempts": comment_attempts,
         "comment_failures": max(0, comment_attempts - comments_done),
+        **({"end_reason": following_end_reason} if feed == "following" else {}),
         "video_capture": {
             "enabled": capture_enabled,
             "session_id": capture_session_id,
