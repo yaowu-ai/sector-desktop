@@ -89,7 +89,9 @@ def run_target_follow(page, account, config, conn):
     return counts
 
 
-def run_following_feed_engagement(page, account, config, conn, *, attempted_likes=None):
+def run_following_feed_engagement(
+    page, account, config, conn, *, attempted_likes=None, attempted_reposts=None,
+):
     """Run like/comment actions in the Following feed; never follow."""
     counts = _target_counts()
     account_id = account["id"]
@@ -100,10 +102,12 @@ def run_following_feed_engagement(page, account, config, conn, *, attempted_like
     try:
         plan = build_following_feed_plan(account, config)
         plan["attempted_likes"] = attempted_likes
+        plan["attempted_reposts"] = attempted_reposts
         result = run_following_feed(page, account, plan, conn)
         counts.update({"videos": result.get("videos", 0), "likes": result.get("likes", 0),
                        "like_failures": result.get("like_failures", 0), "comments": result.get("comments", 0),
                        "comment_failures": result.get("comment_failures", 0), "status": "ok", "outcome": "completed",
+                       "reposts": result.get("reposts", 0), "repost_failures": result.get("repost_failures", 0),
                        "end_reason": result.get("end_reason", "duration_limit")})
     except Exception as exc:
         detail = redact_runtime_text(str(exc))

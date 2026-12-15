@@ -230,6 +230,7 @@ def initialize_db_schema(conn):
             liked INTEGER DEFAULT 0,
             followed INTEGER DEFAULT 0,
             commented INTEGER DEFAULT 0,
+            reposted INTEGER DEFAULT 0,
             capture_status TEXT NOT NULL,
             capture_error TEXT,
             raw_source TEXT,
@@ -238,6 +239,8 @@ def initialize_db_schema(conn):
             UNIQUE(platform, account_id, session_id, video_index)
         )
     """)
+    if "reposted" not in table_columns(conn, "fyp_video_views"):
+        conn.execute("ALTER TABLE fyp_video_views ADD COLUMN reposted INTEGER DEFAULT 0")
     conn.execute("""
         CREATE INDEX IF NOT EXISTS idx_fyp_video_views_account_ts
         ON fyp_video_views(platform, account_id, collected_at)
@@ -615,6 +618,7 @@ def record_fyp_video_view(conn, platform, account_id, record):
         liked = int(bool(record.get("liked")))
         followed = int(bool(record.get("followed")))
         commented = int(bool(record.get("commented")))
+        reposted = int(bool(record.get("reposted")))
         capture_error = bounded_fyp_video_text(record.get("capture_error"), "capture_error")
         raw_source = bounded_fyp_video_text(record.get("raw_source"), "raw_source")
 
@@ -643,6 +647,7 @@ def record_fyp_video_view(conn, platform, account_id, record):
                     liked=MAX(liked, ?),
                     followed=MAX(followed, ?),
                     commented=MAX(commented, ?),
+                    reposted=MAX(reposted, ?),
                     capture_status=CASE
                         WHEN capture_status='ok' THEN capture_status
                         ELSE ?
@@ -663,6 +668,7 @@ def record_fyp_video_view(conn, platform, account_id, record):
                     liked,
                     followed,
                     commented,
+                    reposted,
                     capture_status,
                     capture_error,
                     raw_source,
@@ -678,9 +684,9 @@ def record_fyp_video_view(conn, platform, account_id, record):
             INSERT INTO fyp_video_views (
                 platform, account_id, session_id, video_index, video_id, video_url,
                 author_handle, author_name, title, description, watch_seconds,
-                liked, followed, commented, capture_status, capture_error, raw_source,
+                liked, followed, commented, reposted, capture_status, capture_error, raw_source,
                 collected_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(platform, account_id, session_id, video_index) DO UPDATE SET
                 video_id=excluded.video_id,
                 video_url=excluded.video_url,
@@ -692,6 +698,7 @@ def record_fyp_video_view(conn, platform, account_id, record):
                 liked=excluded.liked,
                 followed=excluded.followed,
                 commented=excluded.commented,
+                reposted=excluded.reposted,
                 capture_status=excluded.capture_status,
                 capture_error=excluded.capture_error,
                 raw_source=excluded.raw_source,
@@ -712,6 +719,7 @@ def record_fyp_video_view(conn, platform, account_id, record):
                 liked,
                 followed,
                 commented,
+                reposted,
                 capture_status,
                 capture_error,
                 raw_source,
@@ -862,6 +870,7 @@ def update_fyp_video_interactions(
     liked=None,
     followed=None,
     commented=None,
+    reposted=None,
 ):
     """Best-effort update of interaction flags for one FYP video view row."""
     try:
@@ -877,6 +886,7 @@ def update_fyp_video_interactions(
             ("liked", liked),
             ("followed", followed),
             ("commented", commented),
+            ("reposted", reposted),
         ):
             if value is not None:
                 updates.append(f"{field}=?")
@@ -916,6 +926,10 @@ def bounded_fyp_video_text(value, field):
 
 def normalized_optional_float(value):
     if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
         return None
 
 

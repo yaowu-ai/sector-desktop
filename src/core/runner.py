@@ -109,7 +109,10 @@ def build_batch_message(summaries):
         lines = []
         for item in summaries:
             if item.get('task_type') == 'following_feed_engagement':
-                metrics = f"{item.get('videos', 0)}v/{item.get('likes', 0)}L/{item.get('comments', 0)}C"
+                metrics = (
+                    f"{item.get('videos', 0)}v/{item.get('likes', 0)}L/"
+                    f"{item.get('comments', 0)}C/{item.get('reposts', 0)}R"
+                )
             else:
                 metrics = (
                     f"{item.get('target_videos', 0)}v/{item.get('target_likes', 0)}L/"
@@ -185,12 +188,14 @@ def build_batch_message(summaries):
             if item.get("following_outcome") != "skipped" and "following_outcome" in item:
                 target += (
                     f", following {item.get('following_videos', 0)}v/"
-                    f"{item.get('following_likes', 0)}L/{item.get('following_comments', 0)}C"
+                    f"{item.get('following_likes', 0)}L/{item.get('following_comments', 0)}C/"
+                    f"{item.get('following_reposts', 0)}R"
                 )
             lines.append(
                 f"{prefix}: OK ({item['videos']}v / {item['likes']}L / "
                 f"{item.get('like_failures', 0)}LF / {item['follows']}F / "
                 f"{item.get('comments', 0)}C{target}, "
+                f"{item.get('reposts', 0)}R, "
                 f"{item['duration_actual_min']}min)"
             )
         elif item["status"] == "error":

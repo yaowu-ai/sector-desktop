@@ -272,6 +272,7 @@ def run_session(account, config, conn, *, task_type=None):
     plan = build_fyp_plan(account, config) if task_type in {"fyp", "full"} or scheduled else None
     if plan is not None:
         plan["attempted_likes"] = set()
+        plan["attempted_reposts"] = set()
     duration = plan["duration"] if plan else 0.0
 
     summary = {
@@ -284,6 +285,8 @@ def run_session(account, config, conn, *, task_type=None):
         "like_failures": 0,
         "follows": 0,
         "comments": 0,
+        "reposts": 0,
+        "repost_failures": 0,
         "target_videos": 0,
         "target_likes": 0,
         "target_comments": 0,
@@ -293,6 +296,8 @@ def run_session(account, config, conn, *, task_type=None):
         "following_likes": 0,
         "following_comments": 0,
         "following_like_failures": 0,
+        "following_reposts": 0,
+        "following_repost_failures": 0,
         "duration_target_min": round(duration, 1),
         "duration_actual_min": 0.0,
         "error": None,
@@ -370,13 +375,17 @@ def run_session(account, config, conn, *, task_type=None):
             summary["status"] = "ok"
             if task_type == "scheduler_following_feed_engagement":
                 following = run_following_feed_engagement(
-                    page, account, config, conn, attempted_likes=plan["attempted_likes"],
+                    page, account, config, conn,
+                    attempted_likes=plan["attempted_likes"],
+                    attempted_reposts=plan["attempted_reposts"],
                 )
                 summary["following_outcome"] = following.get("outcome", "skipped")
                 summary["following_videos"] = following["videos"]
                 summary["following_likes"] = following["likes"]
                 summary["following_comments"] = following["comments"]
                 summary["following_like_failures"] = following.get("like_failures", 0)
+                summary["following_reposts"] = following.get("reposts", 0)
+                summary["following_repost_failures"] = following.get("repost_failures", 0)
                 if following.get("status") == "error":
                     summary["status"] = "error"
                     summary["error"] = "following_feed: " + ("; ".join(following.get("errors", [])) or "failed")
@@ -398,6 +407,8 @@ def run_session(account, config, conn, *, task_type=None):
                 summary["likes"] = following["likes"]
                 summary["like_failures"] = following.get("like_failures", 0)
                 summary["comments"] = following["comments"]
+                summary["reposts"] = following.get("reposts", 0)
+                summary["repost_failures"] = following.get("repost_failures", 0)
                 summary["status"] = following.get("status", "skip")
                 summary["target_outcome"] = following.get("outcome", "completed")
                 summary["target_errors"] = following.get("errors", [])
@@ -415,7 +426,8 @@ def run_session(account, config, conn, *, task_type=None):
             f"(+target {summary['target_videos']}v/{summary['target_likes']}L/"
             f"{summary['target_comments']}C) "
             f"(+following {summary['following_videos']}v/{summary['following_likes']}L/"
-            f"{summary['following_comments']}C {summary['following_outcome']}) in {actual:.1f}min",
+            f"{summary['following_comments']}C/{summary['following_reposts']}R "
+            f"{summary['following_outcome']}) in {actual:.1f}min",
             platform,
         )
     except Exception as exc:

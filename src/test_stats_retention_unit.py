@@ -24,7 +24,8 @@ class StatsRetentionTests(unittest.TestCase):
                         (1,'a','fyp_browse','ok','videos=12','2026-10-01T12:00:00.001'),
                         (2,'a','like','ok','count=4','2026-10-01T12:00:01.001'),
                         (3,'a','like','fail','count=3','2026-10-01T12:00:02.001'),
-                        (4,'a','target_like','fail','handle=brand reason=failed','2026-10-01T12:00:03.001');
+                        (4,'a','target_like','fail','handle=brand reason=failed','2026-10-01T12:00:03.001'),
+                        (5,'a','repost','ok','count=2','2026-10-01T12:00:04.001');
                     CREATE TABLE target_engagements(our_account TEXT,handle TEXT,liked INTEGER,commented INTEGER,ts TEXT);
                     CREATE TABLE target_follows(our_account TEXT,handle TEXT,followed INTEGER,ts TEXT);
                 ''')
@@ -38,7 +39,8 @@ class StatsRetentionTests(unittest.TestCase):
                             ('tiktok','a','2026-10-01T12:00:00.001',1,'',1,12),
                             ('tiktok','a','2026-10-01T12:00:01.001',4,'',1,4),
                             ('tiktok','a','2026-10-01T12:00:02.001',7,'',1,3),
-                            ('tiktok','a','2026-10-01T12:00:03.001',8,'brand',1,0);
+                            ('tiktok','a','2026-10-01T12:00:03.001',8,'brand',1,0),
+                            ('tiktok','a','2026-10-01T12:00:04.001',9,'',1,2);
                         DELETE FROM action_log;
                     ''')
                 self.assertEqual(before, (stats.aggregate(), stats.aggregate(boundary), stats.aggregate_target()))

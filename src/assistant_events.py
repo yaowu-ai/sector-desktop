@@ -16,7 +16,7 @@ MAX_FILE_BYTES = 512 * 1024
 MAX_ARCHIVES = 4
 _LOCK = threading.Lock()
 _RUN = ContextVar('assistant_run', default=None)
-_COUNTS = ('videos', 'likes', 'follows', 'comments')
+_COUNTS = ('videos', 'likes', 'follows', 'comments', 'reposts')
 
 
 def _append_event(event):

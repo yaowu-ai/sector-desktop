@@ -15,7 +15,9 @@ def build_fyp_plan(account, config, *, following=False):
         target = target_engagement_config(config, platform)
         da = {**da,
               "fyp_browse_minutes": target.get("following_browse_minutes") or da.get("fyp_browse_minutes", [5, 10]),
-              "like_probability": target.get("following_like_probability", da.get("like_probability", 0.35))}
+              "like_probability": target.get("following_like_probability", da.get("like_probability", 0.35)),
+              "repost_enabled": bool(target.get("following_repost_enabled", False)),
+              "repost_probability": float(target.get("following_repost_probability", 0.0))}
     cmt_cfg = da.get("comment", {}) or {}
     video_capture_cfg = normalize_video_capture_config(da.get("video_capture"))
     ai_comment_cfg = ai_comment_config(config)
@@ -46,6 +48,8 @@ def build_fyp_plan(account, config, *, following=False):
         "comment_min_videos": int(cmt_cfg.get("min_video_comments", 1000)),
         "video_capture": video_capture_cfg,
         "ai_comment": ai_comment_cfg,
+        "repost_enabled": bool(da.get("repost_enabled", False)),
+        "repost_prob": float(da.get("repost_probability", 0.0)),
     }
 
 
@@ -103,6 +107,9 @@ def run_tiktok_fyp(page, account, plan, conn):
         video_capture_config=plan.get("video_capture") or {},
         ai_comment_config=plan.get("ai_comment") or {},
         attempted_likes=plan.get("attempted_likes"),
+        repost_enabled=bool(plan.get("repost_enabled", False)),
+        repost_prob=float(plan.get("repost_prob", 0.0)),
+        attempted_reposts=plan.get("attempted_reposts"),
         **({"feed": "following", "allow_follows": False} if feed == "following" else {}),
     )
     videos = result["videos"]
@@ -113,6 +120,8 @@ def run_tiktok_fyp(page, account, plan, conn):
     follow_failures = result.get("follow_failures", 0)
     comments = result["comments"]
     comment_failures = result.get("comment_failures", 0)
+    reposts = result.get("reposts", 0)
+    repost_failures = result.get("repost_failures", 0)
 
     completion = f"videos={videos}"
     if feed == "following":
@@ -145,6 +154,15 @@ def run_tiktok_fyp(page, account, plan, conn):
         log_action(conn, platform, account_id, "comment", "ok", f"count={comments}")
     if comment_failures > 0:
         log_action(conn, platform, account_id, "comment", "fail", f"count={comment_failures}")
+    if reposts > 0:
+        log_action(conn, platform, account_id, "repost", "ok", f"count={reposts}")
+    if repost_failures > 0:
+        for reason, count in sorted((result.get("repost_failure_reasons") or {}).items()):
+            if count > 0:
+                log_action(conn, platform, account_id, "repost", "fail", f"reason={reason} count={count}")
+    for reason, count in sorted((result.get("repost_skip_reasons") or {}).items()):
+        if count > 0:
+            log_action(conn, platform, account_id, "repost", "skip", f"reason={reason} count={count}")
 
     return {
         "videos": videos,
@@ -152,5 +170,7 @@ def run_tiktok_fyp(page, account, plan, conn):
         "like_failures": like_failures,
         "follows": follows,
         "comments": comments,
+        "reposts": reposts,
+        "repost_failures": repost_failures,
         **({"end_reason": result.get("end_reason", "duration_limit")} if feed == "following" else {}),
     }
