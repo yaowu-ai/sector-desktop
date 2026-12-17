@@ -271,6 +271,10 @@ pub struct ProfileStatsSnapshot {
     liked_loaded: Option<i64>,
     liked_complete: Option<bool>,
     liked_status: Option<String>,
+    reposts: Option<i64>,
+    reposts_loaded: Option<i64>,
+    reposts_complete: Option<bool>,
+    reposts_status: Option<String>,
     activity_has_liked_your_comment: Option<bool>,
     activity_comment_like_notifications_count: Option<i64>,
     activity_notifications_scanned: Option<i64>,
@@ -300,6 +304,9 @@ pub struct ProfileStatsSummary {
     total_followers: i64,
     total_likes: i64,
     total_liked: i64,
+    total_reposts: i64,
+    reposts_observed_account_count: usize,
+    reposts_incomplete_account_count: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1443,7 +1450,7 @@ fn query_profile_stats_latest_rows(
     let end_ts = optional_trim(filter.end_ts.as_deref());
     let limit = limit.unwrap_or(300).clamp(1, 10_000) as i64;
     let query = format!(
-        "SELECT {}
+        "SELECT {}, {}
              FROM profile_stats_snapshots AS s
              JOIN (
                  SELECT platform, account_id, MAX(id) AS id
@@ -1458,7 +1465,7 @@ fn query_profile_stats_latest_rows(
              ) AS latest ON latest.id = s.id
              ORDER BY s.collected_at DESC, s.id DESC
              LIMIT ?7",
-        prefixed_profile_stats_columns("s")
+        prefixed_profile_stats_columns("s"), profile_repost_columns(conn, "s.")?
     );
     query_profile_stats_rows(
         conn,
@@ -1488,7 +1495,7 @@ fn query_profile_stats_history_rows(
     let end_ts = optional_trim(filter.end_ts.as_deref());
     let limit = normalized_limit(filter.limit) as i64;
     let query = format!(
-        "SELECT {}
+        "SELECT {}, {}
              FROM profile_stats_snapshots
              WHERE (?1 IS NULL OR platform = ?1)
                AND (?2 IS NULL OR account_id = ?2)
@@ -1498,7 +1505,7 @@ fn query_profile_stats_history_rows(
                AND (?6 IS NULL OR collected_at <= ?6)
              ORDER BY collected_at DESC, id DESC
              LIMIT ?7",
-        PROFILE_STATS_COLUMNS
+        PROFILE_STATS_COLUMNS, profile_repost_columns(conn, "")?
     );
     query_profile_stats_rows(
         conn,
@@ -1522,8 +1529,8 @@ fn query_profile_stats_detail_row(
 ) -> Result<Option<ProfileStatsSnapshot>, String> {
     if let Some(id) = request.id {
         let query = format!(
-            "SELECT {} FROM profile_stats_snapshots WHERE id = ?1 LIMIT 1",
-            PROFILE_STATS_COLUMNS
+            "SELECT {}, {} FROM profile_stats_snapshots WHERE id = ?1 LIMIT 1",
+            PROFILE_STATS_COLUMNS, profile_repost_columns(conn, "")?
         );
         return conn
             .query_row(&query, params![id], map_profile_stats_snapshot)
@@ -1534,12 +1541,12 @@ fn query_profile_stats_detail_row(
     let task_run_id = optional_trim(request.task_run_id.as_deref())
         .ok_or_else(|| "profile stats detail requires id or taskRunId".to_string())?;
     let query = format!(
-        "SELECT {}
+        "SELECT {}, {}
              FROM profile_stats_snapshots
              WHERE task_run_id = ?1
              ORDER BY collected_at DESC, id DESC
              LIMIT 1",
-        PROFILE_STATS_COLUMNS
+        PROFILE_STATS_COLUMNS, profile_repost_columns(conn, "")?
     );
     conn.query_row(&query, params![task_run_id], map_profile_stats_snapshot)
         .optional()
@@ -1601,6 +1608,16 @@ fn query_profile_stats_summary_rows(
         summary.total_followers += row.followers.unwrap_or(0).max(0);
         summary.total_likes += row.likes.unwrap_or(0).max(0);
         summary.total_liked += row.liked.unwrap_or(0).max(0);
+        let reposts_complete = row.reposts_complete == Some(true) && row.reposts.is_some();
+        let reposts = if reposts_complete { row.reposts.unwrap_or(0) }
+            else { row.reposts_loaded.unwrap_or(0) }.max(0);
+        summary.total_reposts += reposts;
+        if reposts_complete || reposts > 0 {
+            summary.reposts_observed_account_count += 1;
+        }
+        if !reposts_complete {
+            summary.reposts_incomplete_account_count += 1;
+        }
     }
     Ok(summary)
 }
@@ -1645,6 +1662,10 @@ fn map_profile_stats_snapshot(row: &rusqlite::Row<'_>) -> rusqlite::Result<Profi
         liked_loaded: row.get(13)?,
         liked_complete: optional_sqlite_bool(row.get(14)?),
         liked_status: row.get(15)?,
+        reposts: row.get(29)?,
+        reposts_loaded: row.get(30)?,
+        reposts_complete: optional_sqlite_bool(row.get(31)?),
+        reposts_status: row.get(32)?,
         activity_has_liked_your_comment: optional_sqlite_bool(row.get(16)?),
         activity_comment_like_notifications_count: row.get(17)?,
         activity_notifications_scanned: row.get(18)?,
@@ -1672,6 +1693,18 @@ fn prefixed_profile_stats_columns(prefix: &str) -> String {
         .map(|column| format!("{}.{}", prefix, column))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+pub(super) fn profile_repost_columns(conn: &Connection, prefix: &str) -> Result<String, String> {
+    let mut columns = Vec::new();
+    for name in ["reposts", "reposts_loaded", "reposts_complete", "reposts_status"] {
+        columns.push(if table_column_exists(conn, "profile_stats_snapshots", name)? {
+            format!("{}{}", prefix, name)
+        } else {
+            format!("NULL AS {}", name)
+        });
+    }
+    Ok(columns.join(", "))
 }
 
 fn profile_stats_configured_account_count(
@@ -2283,6 +2316,20 @@ mod tests {
         assert_eq!(latest[0].activity_has_liked_your_comment, Some(true));
         assert_eq!(latest[1].account_id, "acct_1");
         assert_eq!(latest[1].status, "failed");
+        assert_eq!(latest[0].reposts, None);
+        assert_eq!(latest[0].reposts_loaded, None);
+        conn.execute_batch("ALTER TABLE profile_stats_snapshots ADD COLUMN reposts INTEGER;
+            ALTER TABLE profile_stats_snapshots ADD COLUMN reposts_loaded INTEGER;
+            ALTER TABLE profile_stats_snapshots ADD COLUMN reposts_complete INTEGER;
+            ALTER TABLE profile_stats_snapshots ADD COLUMN reposts_status TEXT;
+            UPDATE profile_stats_snapshots SET reposts_loaded=20, reposts_complete=0,
+                reposts_status='loaded_list_stable' WHERE account_id='acct_2';").unwrap();
+        let repost_detail = query_profile_stats_detail_row(&conn, &ProfileStatsDetailRequest {
+            id: Some(latest[0].id), task_run_id: None,
+        }).unwrap().unwrap();
+        assert_eq!(repost_detail.reposts, None);
+        assert_eq!(repost_detail.reposts_loaded, Some(20));
+        assert_eq!(repost_detail.reposts_complete, Some(false));
 
         let history = query_profile_stats_history_rows(
             &conn,
@@ -2336,6 +2383,29 @@ mod tests {
         assert_eq!(summary.total_followers, 29);
         assert_eq!(summary.total_likes, 38);
         assert_eq!(summary.total_liked, 41);
+        assert_eq!(summary.reposts_observed_account_count, 0);
+        assert_eq!(summary.reposts_incomplete_account_count, 2);
+        conn.execute_batch("ALTER TABLE profile_stats_snapshots ADD COLUMN reposts INTEGER;
+            ALTER TABLE profile_stats_snapshots ADD COLUMN reposts_loaded INTEGER;
+            ALTER TABLE profile_stats_snapshots ADD COLUMN reposts_complete INTEGER;
+            ALTER TABLE profile_stats_snapshots ADD COLUMN reposts_status TEXT;
+            UPDATE profile_stats_snapshots SET reposts=42, reposts_complete=1
+                WHERE account_id='acct_1' AND id=(SELECT MIN(id) FROM profile_stats_snapshots WHERE account_id='acct_1');
+            UPDATE profile_stats_snapshots SET reposts_loaded=20, reposts_complete=0
+                WHERE account_id='acct_2';").unwrap();
+        let filter = ProfileStatsFilter { platform: Some("tiktok".to_string()), ..ProfileStatsFilter::default() };
+        let partial = query_profile_stats_summary_rows(&conn, &filter, Some(3)).unwrap();
+        assert_eq!(partial.total_reposts, 20); // older snapshots must not be summed
+        assert_eq!(partial.reposts_observed_account_count, 1);
+        assert_eq!(partial.reposts_incomplete_account_count, 2);
+        conn.execute_batch("UPDATE profile_stats_snapshots SET reposts=20, reposts_complete=1
+                WHERE account_id='acct_2';
+            UPDATE profile_stats_snapshots SET reposts=0, reposts_loaded=0, reposts_complete=1, status='success'
+                WHERE account_id='acct_1' AND id=(SELECT MAX(id) FROM profile_stats_snapshots WHERE account_id='acct_1');").unwrap();
+        let complete = query_profile_stats_summary_rows(&conn, &filter, Some(3)).unwrap();
+        assert_eq!(complete.total_reposts, 20);
+        assert_eq!(complete.reposts_observed_account_count, 2);
+        assert_eq!(complete.reposts_incomplete_account_count, 0);
     }
 
     fn create_profile_stats_test_table(conn: &Connection) {

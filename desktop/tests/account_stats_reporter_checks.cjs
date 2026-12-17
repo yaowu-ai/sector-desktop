@@ -20,7 +20,7 @@ function harness() {
   const auth = { session: { userId: '1', accessToken: 'first-token' }, apiBaseUrl: 'https://example.invalid/api/desktop',
     device: { status: 'active' }, license: { status: 'active' } }
   const metrics = { accountCount: 3, successCount: 2, commentEvidenceCount: 1,
-    followingCount: 1, followersCount: 0, likedCount: 1, likesCount: 0 }
+    followingCount: 1, followersCount: 0, likedCount: 1, likesCount: 0, repostAccountCount: 1 }
   const ref = { current: auth }
   const module = { exports: {} }
   vm.runInNewContext(source, { module, exports: module.exports, Date,
@@ -60,7 +60,7 @@ async function checkTransport() {
     },
   }, { filename })
   const metrics = { accountCount: 3, successCount: 2, commentEvidenceCount: 1,
-    followingCount: 1, followersCount: 0, likedCount: 1, likesCount: 0 }
+    followingCount: 1, followersCount: 0, likedCount: 1, likesCount: 0, repostAccountCount: 1 }
   await module.exports.reportDesktopAccountStats({ session: { accessToken: 'fresh-token' },
     apiBaseUrl: 'https://example.invalid/api/desktop/', observedAt: '2026-10-19T04:00:00Z', metrics })
   assert.equal(sent[0].url, 'https://example.invalid/api/desktop/account-stats/report')
@@ -80,6 +80,8 @@ async function main() {
   await flush()
   assert.equal(h.sent.length, 1)
   assert.equal(h.sent[0].metrics.likedCount, 1)
+  assert.equal(h.sent[0].metrics.repostAccountCount, 1)
+  assert.equal(Object.hasOwn(h.sent[0].metrics, 'totalReposts'), false)
   assert.equal([...h.timers.values()][0].delay, 3_600_000)
   h.auth.session = { userId: '1', accessToken: 'refreshed-token' }
   const next = [...h.timers.values()][0]

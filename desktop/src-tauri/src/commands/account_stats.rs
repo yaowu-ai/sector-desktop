@@ -16,6 +16,7 @@ pub struct AccountCoverage {
     pub followers_count: usize,
     pub liked_count: usize,
     pub likes_count: usize,
+    pub repost_account_count: usize,
 }
 
 /// Read configured accounts (including disabled accounts, as in the results page).
@@ -42,14 +43,15 @@ fn read_account_coverage(conn: &Connection, platform: &str, ids: &HashSet<String
     let exists = conn.query_row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='profile_stats_snapshots'",
         [], |row| row.get::<_, i32>(0)).optional().map_err(|err| err.to_string())?.is_some();
     if !exists || ids.is_empty() { return Ok(result); }
-    let mut stmt = conn.prepare(
+    let repost_columns = super::stats::profile_repost_columns(conn, "s.")?;
+    let mut stmt = conn.prepare(&format!(
         "SELECT s.account_id, latest.has_success, s.following, s.followers, s.liked, s.likes,
-                s.comment_publish_evidence, s.activity_has_liked_your_comment
+                s.comment_publish_evidence, s.activity_has_liked_your_comment, {repost_columns}
          FROM profile_stats_snapshots s
          JOIN (SELECT account_id, MAX(id) AS id,
                       MAX(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS has_success
                FROM profile_stats_snapshots WHERE platform = ?1 GROUP BY account_id) latest ON latest.id = s.id"
-    ).map_err(|err| err.to_string())?;
+    )).map_err(|err| err.to_string())?;
     let mut rows = stmt.query(params![platform]).map_err(|err| err.to_string())?;
     while let Some(row) = rows.next().map_err(|err| err.to_string())? {
         let id: String = row.get(0).map_err(|err| err.to_string())?;
@@ -67,6 +69,9 @@ fn add_coverage_row(result: &mut AccountCoverage, row: &rusqlite::Row<'_>) -> ru
     let evidence: Option<String> = row.get(6)?;
     let liked_comment: Option<i64> = row.get(7)?;
     result.comment_evidence_count += usize::from(evidence.as_deref() == Some("observed") || liked_comment == Some(1));
+    let reposts: Option<i64> = row.get(8)?;
+    let reposts_loaded: Option<i64> = row.get(9)?;
+    result.repost_account_count += usize::from(reposts.unwrap_or(0) > 0 || reposts_loaded.unwrap_or(0) > 0);
     Ok(())
 }
 
@@ -96,6 +101,18 @@ mod tests {
         assert_eq!(result.liked_count, 1); // 3807 is ONE account
         assert_eq!(result.likes_count, 1);
         assert_eq!(result.comment_evidence_count, 1);
+        assert_eq!(result.repost_account_count, 0); // old databases still load
+        conn.execute_batch("ALTER TABLE profile_stats_snapshots ADD COLUMN reposts INTEGER;
+          ALTER TABLE profile_stats_snapshots ADD COLUMN reposts_loaded INTEGER;
+          UPDATE profile_stats_snapshots SET reposts=3000 WHERE id IN (1,4,5);
+          UPDATE profile_stats_snapshots SET reposts=20, reposts_loaded=20 WHERE id=3;
+          UPDATE profile_stats_snapshots SET reposts_loaded=1 WHERE id=6;").unwrap();
+        let result = read_account_coverage(&conn, "tiktok", &ids).unwrap();
+        assert_eq!(result.repost_account_count, 1); // latest b only; partial evidence counts once
+        conn.execute_batch("UPDATE profile_stats_snapshots SET reposts=3000, reposts_loaded=3000 WHERE id=2;").unwrap();
+        assert_eq!(read_account_coverage(&conn, "tiktok", &ids).unwrap().repost_account_count, 2);
+        conn.execute_batch("UPDATE profile_stats_snapshots SET reposts=0, reposts_loaded=0 WHERE id IN (2,6);").unwrap();
+        assert_eq!(read_account_coverage(&conn, "tiktok", &ids).unwrap().repost_account_count, 0);
     }
 
     #[test]

@@ -62,6 +62,7 @@ PROFILE_SNAPSHOT_TEXT_LIMITS = {
     "raw_followers": 64,
     "raw_likes": 64,
     "liked_status": 64,
+    "reposts_status": 64,
     "activity_status": 64,
     "activity_scope": 64,
     "comment_publish_evidence": 64,
@@ -267,6 +268,10 @@ def initialize_db_schema(conn):
             liked_loaded INTEGER,
             liked_complete INTEGER,
             liked_status TEXT,
+            reposts INTEGER,
+            reposts_loaded INTEGER,
+            reposts_complete INTEGER,
+            reposts_status TEXT,
             activity_has_liked_your_comment INTEGER,
             activity_comment_like_notifications_count INTEGER,
             activity_notifications_scanned INTEGER,
@@ -291,6 +296,11 @@ def initialize_db_schema(conn):
         ON profile_stats_snapshots(task_run_id)
     """)
     ensure_ins_runtime_schema(conn)
+    profile_columns = table_columns(conn, "profile_stats_snapshots")
+    for field, sql_type in (("reposts", "INTEGER"), ("reposts_loaded", "INTEGER"),
+                            ("reposts_complete", "INTEGER"), ("reposts_status", "TEXT")):
+        if field not in profile_columns:
+            conn.execute(f"ALTER TABLE profile_stats_snapshots ADD COLUMN {field} {sql_type}")
     ensure_platform_column(conn, "action_log")
     ensure_platform_column(conn, "target_engagements")
     ensure_platform_column(conn, "target_follows")
@@ -772,8 +782,9 @@ def save_profile_snapshot(conn, snapshot, task_run_id=None):
             activity_notifications_scanned,
             activity_status, activity_scope, activity_complete,
             comment_publish_evidence, activity_matches_json,
-            status, error, result_json, collected_at, created_at
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            status, error, result_json, collected_at, created_at,
+            reposts, reposts_loaded, reposts_complete, reposts_status
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """,
         (
             platform,
@@ -807,6 +818,10 @@ def save_profile_snapshot(conn, snapshot, task_run_id=None):
             bounded_profile_snapshot_json(snapshot),
             collected_at,
             now,
+            normalized_optional_int(snapshot.get("reposts")),
+            normalized_optional_int(snapshot.get("reposts_loaded")),
+            normalized_optional_bool(snapshot.get("reposts_complete")),
+            bounded_profile_snapshot_text(snapshot.get("reposts_status"), "reposts_status"),
         ),
     )
     conn.commit()
