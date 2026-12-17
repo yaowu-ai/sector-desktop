@@ -14,6 +14,7 @@ from profile_activity import read_activity
 
 
 DEFAULT_TIMEOUT = 30
+PROFILE_READ_ATTEMPTS = 3
 
 
 class ProfileIdentityMismatch(RuntimeError):
@@ -85,17 +86,64 @@ def profile_handle(url):
     return match.group(1).lower() if match else None
 
 
-def read_stats(page, timeout=30):
+def is_navigation_read_error(exc):
+    message = str(exc).lower()
+    return any(marker in message for marker in (
+        "execution context was destroyed", "cannot find context with specified id",
+        "cannot find context with id", "frame was detached", "frame has been detached",
+    ))
+
+
+def retry_profile_read(page, read, timeout, expected_handle=None, on_retry=None):
+    """Reacquire read-only DOM locators after navigation, without restarting tasks."""
+    for attempt in range(PROFILE_READ_ATTEMPTS):
+        if expected_handle is not None and profile_handle(page.url) != expected_handle:
+            raise ProfileIdentityMismatch("采集重试期间主页地址发生变化")
+        try:
+            return read()
+        except Exception as exc:
+            if not is_navigation_read_error(exc):
+                raise
+            if attempt == PROFILE_READ_ATTEMPTS - 1:
+                raise RuntimeError(
+                    f"页面跳转中断采集读取，尝试 {PROFILE_READ_ATTEMPTS} 次后仍失败: {exc}"
+                ) from exc
+            if expected_handle is not None and profile_handle(page.url) != expected_handle:
+                raise ProfileIdentityMismatch("采集重试期间主页地址发生变化") from exc
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=min(1000, timeout * 1000))
+            except Exception as wait_error:
+                if not is_navigation_read_error(wait_error) and "timeout" not in str(wait_error).lower():
+                    raise
+            page.wait_for_timeout(250)
+            if on_retry is not None:
+                on_retry()
+
+
+def read_heading_stats(page):
+    for heading in page.get_by_role("heading").all():
+        if heading.is_visible():
+            try:
+                return parse_stats(heading.inner_text(timeout=1000))
+            except ValueError:
+                continue
+    return None
+
+
+def read_stats(page, timeout=30, *, own_profile=False):
     deadline = time.monotonic() + timeout
+    expected_handle = profile_handle(page.url) if isinstance(page.url, str) else None
     while time.monotonic() < deadline:
         # The live profile exposes all three metrics in a single heading.
-        headings = page.get_by_role("heading")
-        for heading in headings.all():
-            if heading.is_visible():
-                try:
-                    return parse_stats(heading.inner_text(timeout=1000))
-                except ValueError:
-                    continue
+        stats = retry_profile_read(
+            page, lambda: read_heading_stats(page), timeout, expected_handle,
+            on_retry=(lambda: assert_own_profile_identity(page, expected_handle, timeout))
+            if own_profile and expected_handle is not None else None,
+        )
+        if stats is not None:
+            if expected_handle is not None and profile_handle(page.url) != expected_handle:
+                raise ProfileIdentityMismatch("主页统计读取期间账号地址发生变化")
+            return stats
         page.wait_for_timeout(250)
     raise RuntimeError(
         "等待主页统计超时：请确认页面加载完成、语言为英语，且没有登录或验证弹窗。"
@@ -106,22 +154,25 @@ def logged_in_handle(page, timeout):
     """Use the account navigation link, never the currently viewed profile."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        links = page.get_by_role(
-            "link", name=re.compile(r"^(Profile|个人资料|個人資料)$", re.IGNORECASE),
-        )
-        handles = set()
-        for link in links.all():
-            if link.is_visible():
-                href = link.get_attribute("href", timeout=1000)
-                handle = profile_handle(urljoin(page.url, href or ""))
-                if handle:
-                    handles.add(handle)
+        handles = retry_profile_read(page, lambda: read_login_handles(page), timeout)
         if len(handles) > 1:
             raise ProfileIdentityMismatch("发现多个不同的个人资料入口，无法确定当前登录账号")
         if handles:
             return handles.pop()
         page.wait_for_timeout(250)
     raise ProfileIdentityUnavailable("未识别到当前登录账号：请先登录 TikTok，并确认个人资料入口可见")
+
+
+def read_login_handles(page):
+    handles = set()
+    links = page.get_by_role("link", name=re.compile(r"^(Profile|个人资料|個人資料)$", re.I))
+    for link in links.all():
+        if link.is_visible():
+            href = link.get_attribute("href", timeout=1000)
+            handle = profile_handle(urljoin(page.url, href or ""))
+            if handle:
+                handles.add(handle)
+    return handles
 
 
 def assert_own_profile_identity(page, handle, timeout):
@@ -132,11 +183,13 @@ def assert_own_profile_identity(page, handle, timeout):
     except ProfileIdentityUnavailable:
         # The own-profile Edit profile control is also owner-only evidence.
         # A profile URL, display name or public Follow button alone is not.
-        edit = page.get_by_role('button', name='Edit profile', exact=True)
-        if any(node.is_visible() for node in edit.all()) and profile_handle(page.url) == handle:
+        edit_visible = retry_profile_read(page, lambda: any(
+            node.is_visible() for node in page.get_by_role('button', name='Edit profile', exact=True).all()
+        ), timeout, handle)
+        if edit_visible and profile_handle(page.url) == handle:
             return
         raise
-    if actual != handle:
+    if actual != handle or profile_handle(page.url) != handle:
         raise ProfileIdentityMismatch("读取期间登录账号发生变化")
 
 
@@ -208,6 +261,123 @@ def read_liked(page, timeout):
     return state.result()
 
 
+def repost_result(ids, complete=False, status="unknown"):
+    return {"reposts": len(ids) if complete else None, "reposts_loaded": len(ids),
+            "reposts_complete": complete, "reposts_status": status}
+
+
+def read_reposts_dom(page):
+    """Read only cards belonging to the selected own-profile Reposts tab."""
+    return page.evaluate(r"""() => {
+      const visible = el => {
+        const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden';
+      };
+      const nodes = Array.from(document.querySelectorAll('[role="tab"],button,p,span'))
+        .filter(visible);
+      const named = re => nodes.find(el => re.test((el.innerText || '').trim()));
+      const tab = named(/^(Reposts?|转发|轉發)$/i);
+      const busy = Array.from(document.querySelectorAll('[aria-busy="true"],[role="progressbar"]')).some(visible);
+      const body = document.body.innerText || '';
+      const blocked = /Verify you are human|Security verification|请完成验证|加载失败/i.test(body);
+      const ready = document.readyState === 'complete' && !!named(/^(Videos|视频|影片)$/i) && !!named(/^(Liked|已赞|喜欢|喜歡|点赞)$/i) && !busy && !blocked;
+      if (!tab) return {tab: false, ready, busy, blocked, selected: false, ids: []};
+      let selected = false;
+      for (let node = tab, depth = 0; node && depth < 4; node = node.parentElement, depth++) {
+        if (node.getAttribute('aria-selected') === 'true' || node.getAttribute('data-state') === 'active') selected = true;
+      }
+      selected ||= /^(repost|reposts)$/.test(new URL(location.href).searchParams.get('tab') || '');
+      let panel = tab.getAttribute('aria-controls') && document.getElementById(tab.getAttribute('aria-controls'));
+      panel ||= Array.from(document.querySelectorAll('[role="tabpanel"]')).find(visible);
+      panel ||= document.querySelector('[data-e2e="user-post-item-list"]') || document.querySelector('main');
+      const explicit = document.querySelector('[data-e2e="user-repost-item-list"]');
+      if (explicit && visible(explicit)) { panel = explicit; selected = true; }
+      if (!panel || !selected) return {tab: true, ready, busy, blocked, selected: false, ids: []};
+      const ids = new Set();
+      for (const link of panel.querySelectorAll('a[href*="/video/"]')) {
+        if (!visible(link)) continue;
+        try {
+          const url = new URL(link.href, location.href), match = url.pathname.match(/^\/@[^/]+\/video\/(\d+)\/?$/);
+          if (['www.tiktok.com','tiktok.com'].includes(url.hostname) && match) ids.add(match[1]);
+        } catch (_) {}
+      }
+      const text = panel.innerText || '';
+      const empty = !ids.size && /No reposts yet|No videos yet|暂无转发|尚无转发|尚無轉發|暂无视频/i.test(text);
+      const end = /No more videos|No more posts|没有更多视频|沒有更多影片|没有更多内容/i.test(text);
+      return {tab: true, ready, busy, blocked, selected, ids: [...ids], empty, end};
+    }""")
+
+
+def read_reposts(page, timeout, *, own_profile=False):
+    """Collect a DOM-observed lower bound; absence is zero only on a ready profile."""
+    ids, clicked, stable, absent = set(), False, 0, 0
+    handle = profile_handle(page.url)
+    if handle is None:
+        return repost_result(ids, status="profile_unavailable")
+    try:
+        page.wait_for_load_state("domcontentloaded", timeout=timeout * 1000)
+        deadline = time.monotonic() + timeout
+        for _ in range(60):
+            if time.monotonic() >= deadline:
+                break
+            if profile_handle(page.url) != handle:
+                raise ProfileIdentityMismatch("转发采集期间主页地址发生变化")
+            state = retry_profile_read(
+                page, lambda: read_reposts_dom(page), timeout, handle,
+                on_retry=(lambda: assert_own_profile_identity(page, handle, timeout)) if own_profile else None,
+            )
+            if not isinstance(state, dict):
+                return repost_result(ids, status="ui_unavailable")
+            if state.get("blocked"):
+                return repost_result(ids, status="blocked")
+            if not state.get("tab"):
+                if clicked:
+                    return repost_result(ids, status="tab_disappeared")
+                absent = absent + 1 if state.get("ready") else 0
+                if absent >= 3:
+                    return repost_result(ids, True, "tab_absent")
+            else:
+                absent = 0
+                if not clicked:
+                    tab = retry_profile_read(
+                        page, lambda: find_reposts_tab(page), timeout, handle,
+                        on_retry=(lambda: assert_own_profile_identity(page, handle, timeout)) if own_profile else None,
+                    )
+                    if tab is None:
+                        return repost_result(ids, status="tab_unavailable")
+                    tab.click(timeout=min(3000, timeout * 1000))
+                    clicked = True
+                    page.wait_for_timeout(500)
+                    continue
+                if state.get("selected") and not state.get("busy"):
+                    before = len(ids)
+                    ids.update(str(value) for value in state.get("ids", []) if str(value).isdigit())
+                    if state.get("empty") and not ids:
+                        return repost_result(ids, True, "empty")
+                    if state.get("end"):
+                        return repost_result(ids, True, "complete")
+                    stable = stable + 1 if len(ids) == before else 0
+                    if ids and stable >= 4:
+                        return repost_result(ids, status="loaded_list_stable")
+                    page.mouse.wheel(0, 900)
+            page.wait_for_timeout(500)
+        return repost_result(ids, status="timeout")
+    except ProfileIdentityMismatch:
+        raise
+    except Exception:
+        return repost_result(ids, status="ui_unavailable")
+
+
+def find_reposts_tab(page):
+    name = re.compile(r"^(Reposts?|转发|轉發)$", re.I)
+    tabs = page.get_by_role("tab", name=name)
+    tab = next((el for el in tabs.all() if el.is_visible()), None)
+    if tab is not None:
+        return tab
+    matches = [el for el in page.get_by_text(name).all() if el.is_visible()]
+    return matches[0] if len(matches) == 1 else None
+
+
 @contextmanager
 def open_current_account_profile(browser, timeout=DEFAULT_TIMEOUT, expected_handle=None):
     """Open and validate a temporary own-profile page without reading activity."""
@@ -250,7 +420,8 @@ def open_current_account_profile(browser, timeout=DEFAULT_TIMEOUT, expected_hand
 
 def collect_current_account(browser, timeout):
     with open_current_account_profile(browser, timeout) as (page, handle):
-        result = read_stats(page, timeout)
+        result = read_stats(page, timeout, own_profile=True)
+        result.update(read_reposts(page, timeout, own_profile=True))
         result.update(read_liked(page, timeout))
         result["activity"] = read_activity(page, timeout)
         if profile_handle(page.url) != handle or logged_in_handle(page, timeout) != handle:
@@ -272,6 +443,7 @@ def collect(browser, handle=None, timeout=DEFAULT_TIMEOUT):
         page.goto(f"https://www.tiktok.com/@{handle}?lang=en-GB",
                   wait_until="domcontentloaded", timeout=timeout * 1000)
         result = read_stats(page, timeout)
+        result.update(read_reposts(page, timeout))
         result.update(read_liked(page, timeout))
         result["activity"] = {"status": "skipped_explicit_handle",
                               "comment_publish_evidence": "not_confirmed"}

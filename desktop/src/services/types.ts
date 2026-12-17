@@ -428,6 +428,10 @@ export interface ProfileStatsSnapshot {
   likedLoaded?: number
   likedComplete?: boolean
   likedStatus?: string
+  reposts?: number
+  repostsLoaded?: number
+  repostsComplete?: boolean
+  repostsStatus?: string
   activityHasLikedYourComment?: boolean
   activityCommentLikeNotificationsCount?: number
   activityNotificationsScanned?: number
@@ -455,6 +459,9 @@ export interface ProfileStatsSummary {
   totalFollowers: number
   totalLikes: number
   totalLiked: number
+  totalReposts: number
+  repostsObservedAccountCount: number
+  repostsIncompleteAccountCount: number
 }
 
 export interface AccountCoverage {
@@ -465,6 +472,7 @@ export interface AccountCoverage {
   followersCount: number
   likedCount: number
   likesCount: number
+  repostAccountCount: number
 }
 
 export interface ResetTargetWatermarkRequest {

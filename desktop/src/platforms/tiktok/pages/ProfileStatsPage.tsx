@@ -13,6 +13,7 @@
   Statistic,
   Table,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from "antd";
@@ -24,6 +25,7 @@ import {
   Eye,
   Heart,
   RefreshCw,
+  Repeat2,
   ThumbsUp,
   Users,
 } from "lucide-react";
@@ -98,6 +100,9 @@ const EMPTY_SUMMARY: ProfileStatsSummary = {
   totalFollowers: 0,
   totalLikes: 0,
   totalLiked: 0,
+  totalReposts: 0,
+  repostsObservedAccountCount: 0,
+  repostsIncompleteAccountCount: 0,
 };
 
 export function ProfileStatsPage() {
@@ -367,6 +372,12 @@ export function ProfileStatsPage() {
               value={summary.totalLiked}
               icon={<Heart size={18} />}
             />
+            <SummaryCard
+              title="总转发量"
+              value={formatTotalProfileReposts(summary)}
+              icon={<Repeat2 size={18} />}
+              description="汇总已采集账号最新快照的转发视频数量。≥ 表示包含未完整加载或未确认的账号，当前值仅为已发现数量的下限；— 表示尚无可确认数据。下方统计面板仍按账号数计数。"
+            />
           </Row>
         </Col>
 
@@ -381,7 +392,7 @@ export function ProfileStatsPage() {
             }
           >
             <p className="profile-coverage-caption">
-              已采集账号中，有关注、粉丝、点赞、获赞，以及抓到评论获赞证据的数量
+              已采集账号中，有关注、粉丝、点赞、获赞、转发记录，以及抓到评论获赞证据的账号数；每个账号在每项中最多计 1
             </p>
             <AccountCoverageBarChart
               bars={coverageBars}
@@ -456,6 +467,12 @@ const ACCOUNT_COVERAGE_DIMENSIONS = [
     label: "获赞",
     matches: (snapshot: ProfileStatsSnapshot) =>
       hasPositiveCount(snapshot.likes),
+  },
+  {
+    key: "reposts",
+    label: "转发",
+    matches: (snapshot: ProfileStatsSnapshot) =>
+      hasPositiveCount(snapshot.reposts) || hasPositiveCount(snapshot.repostsLoaded),
   },
 ] as const;
 
@@ -576,10 +593,12 @@ function SummaryCard({
   title,
   value,
   icon,
+  description,
 }: {
   title: string;
-  value: number;
+  value: number | string;
   icon: ReactNode;
+  description?: string;
 }) {
   return (
     <Col xs={24} sm={12} lg={8} xl={6}>
@@ -589,7 +608,9 @@ function SummaryCard({
           className="full-width"
           style={{ justifyContent: "space-between" }}
         >
-          <Statistic title={title} value={value} />
+          <Tooltip title={description}>
+            <Statistic title={title} value={value} />
+          </Tooltip>
           {icon}
         </Space>
       </Card>
@@ -643,6 +664,12 @@ function ProfileStatsDetailDrawer({
             </Descriptions.Item>
             <Descriptions.Item label="已点赞加载">
               {formatLikedCompleteness(snapshot)}
+            </Descriptions.Item>
+            <Descriptions.Item label="转发记录">
+              {formatProfileReposts(snapshot)}
+            </Descriptions.Item>
+            <Descriptions.Item label="转发采集状态">
+              {profileRepostStatusLabel(snapshot.repostsStatus)}
             </Descriptions.Item>
             <Descriptions.Item label="评论获赞证据">
               {formatCommentEvidence(snapshot)}
@@ -774,6 +801,11 @@ function buildLatestColumns(
       render: (_, row) => formatNumber(row.snapshot?.liked),
     },
     {
+      title: "转发记录",
+      width: 160,
+      render: (_, row) => formatProfileReposts(row.snapshot),
+    },
+    {
       title: "评论获赞证据",
       width: 140,
       filters: [
@@ -892,6 +924,11 @@ function buildHistoryColumns(
       title: "点赞视频",
       width: 100,
       render: (_, row) => formatNumber(row.liked),
+    },
+    {
+      title: "转发记录",
+      width: 160,
+      render: (_, row) => formatProfileReposts(row),
     },
     {
       title: "评论获赞证据",
@@ -1099,6 +1136,37 @@ function formatLikedCompleteness(snapshot: ProfileStatsSnapshot) {
     return <Tag color="gold">不完整</Tag>;
   }
   return <Tag>未知</Tag>;
+}
+
+function formatProfileReposts(snapshot?: ProfileStatsSnapshot) {
+  if (!snapshot?.repostsStatus) return "-";
+  if (snapshot.repostsComplete === true && typeof snapshot.reposts === "number") {
+    return <Tag color={snapshot.reposts > 0 ? "green" : undefined}>{snapshot.reposts} 条</Tag>;
+  }
+  if (hasPositiveCount(snapshot.repostsLoaded)) {
+    return <Tooltip title="已确认有转发记录；列表未确认全部加载，不能作为视频总数。">
+      <Tag color="green">已发现 {snapshot.repostsLoaded} 条</Tag>
+    </Tooltip>;
+  }
+  return <Tooltip title={profileRepostStatusLabel(snapshot.repostsStatus)}><Tag color="gold">未确认</Tag></Tooltip>;
+}
+
+function formatTotalProfileReposts(summary: ProfileStatsSummary): string | number {
+  if (!(summary.repostsObservedAccountCount > 0)) return "—";
+  return summary.repostsIncompleteAccountCount > 0
+    ? `≥ ${summary.totalReposts.toLocaleString()}`
+    : summary.totalReposts;
+}
+
+function profileRepostStatusLabel(status?: string) {
+  const labels: Record<string, string> = {
+    complete: "列表已完整加载", empty: "转发列表为空", tab_absent: "主页已加载，无转发标签",
+    loaded_list_stable: "已读取记录，未确认全部加载", timeout: "读取超时，结果未确认",
+    blocked: "页面验证或加载异常", ui_unavailable: "未能读取转发页面",
+    tab_unavailable: "未能定位转发标签", tab_disappeared: "读取期间转发标签消失",
+    profile_unavailable: "未能确认账号主页",
+  };
+  return status ? labels[status] ?? status : "未采集";
 }
 
 function formatCommentEvidence(snapshot: ProfileStatsSnapshot) {

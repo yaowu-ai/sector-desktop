@@ -596,7 +596,9 @@ def profile_collection_success_detail(account_id, snapshot):
     return (
         f"{account_id} | PROFILE COLLECT | success handle=@{handle} "
         f"following={following} followers={followers} likes={likes} "
-        f"liked={liked} comment_evidence={evidence}"
+        f"liked={liked} comment_evidence={evidence} "
+        f"reposts={snapshot.get('reposts')} reposts_loaded={snapshot.get('reposts_loaded')} "
+        f"reposts_status={snapshot.get('reposts_status', 'unknown')}"
     )
 
 
