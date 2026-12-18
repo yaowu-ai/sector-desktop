@@ -431,6 +431,8 @@ pub struct AiCommentSettings {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LicenseEntitlementsPayload {
+    #[serde(default)]
+    pub user_role: i64,
     pub max_enabled_accounts: i64,
     pub max_devices: i64,
     pub daily_task_runs: i64,
@@ -1068,6 +1070,7 @@ pub fn set_license_entitlements(
         .lock()
         .map_err(|_| "failed to lock license entitlements".to_string())?;
     *entitlements = LicenseEntitlements {
+        user_role: if payload.user_role == 1 { 1 } else { 2 },
         max_enabled_accounts: payload.max_enabled_accounts,
         max_devices: payload.max_devices,
         daily_task_runs: payload.daily_task_runs,

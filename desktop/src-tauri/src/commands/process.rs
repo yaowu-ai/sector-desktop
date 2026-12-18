@@ -125,11 +125,24 @@ fn publish_result(run: &RunState, batch: &str, status: &str) -> ProcessStartResu
     }
 }
 
+fn ensure_publish_account_scope(request: &PublishRequest, user_role: i64) -> Result<(), String> {
+    if user_role != 1 && (request.mode != "single" || request.account_ids.len() != 1) {
+        return Err("普通用户每次发布只能选择一个账号".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn run_tiktok_publish(
     request: PublishRequest,
     state: State<'_, AppState>,
 ) -> Result<ProcessStartResult, String> {
+    let user_role = state
+        .license_entitlements
+        .lock()
+        .map_err(|_| "授权状态锁失败")?
+        .user_role;
+    ensure_publish_account_scope(&request, user_role)?;
     if request.platform != "tiktok"
         || !matches!(request.mode.as_str(), "single" | "selected" | "all")
     {
@@ -2518,6 +2531,31 @@ fn now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn publish_account_scope_restricts_customers_and_unknown_roles() {
+        for role in [0, 2, 3] {
+            for (mode, ids, allowed) in [
+                ("single", vec!["a"], true),
+                ("single", vec![], false),
+                ("single", vec!["a", "b"], false),
+                ("selected", vec!["a"], false),
+                ("selected", vec!["a", "b"], false),
+                ("all", vec![], false),
+            ] {
+                let request = PublishRequest {
+                    request_id: "scope-test".into(),
+                    platform: "tiktok".into(),
+                    mode: mode.into(),
+                    account_ids: ids.into_iter().map(String::from).collect(),
+                    video_path: "video.mp4".into(),
+                    caption: String::new(),
+                };
+                assert_eq!(ensure_publish_account_scope(&request, role).is_ok(), allowed);
+                assert!(ensure_publish_account_scope(&request, 1).is_ok());
+            }
+        }
+    }
 
     #[test]
     fn output_reader_continues_after_non_utf8_line() {

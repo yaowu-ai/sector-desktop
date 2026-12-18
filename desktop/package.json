@@ -23,6 +23,8 @@
     "test:platform-final": "node tests/platform_final_validation_checks.cjs",
     "test:desktop-api-base-url": "node tests/desktop_api_base_url_checks.cjs",
     "test:desktop-env": "node tests/desktop_env_file_checks.cjs",
+    "test:publish-roles": "node tests/publish_roles_checks.cjs",
+    "test:platform-roles": "node tests/platform_roles_checks.cjs",
     "test:browser-window": "python tests/test_browser_window_mode.py",
     "test:m20": "py -3.13 tests/m20_acceptance.py"
   },

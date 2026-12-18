@@ -127,6 +127,7 @@ export interface AiCommentGenerationResult {
 }
 
 export interface LicenseEntitlementsPayload {
+  userRole: 1 | 2
   maxEnabledAccounts: number
   maxDevices: number
   dailyTaskRuns: number

@@ -481,7 +481,7 @@ export function AppShell({ themeMode, onThemeModeChange, whatsappWorkspaceUrl }:
               description="当前网络或授权服务暂时不可用，已保留当前登录状态，系统会自动重试。"
             />
           ) : null}
-          {whatsappVisited && <WhatsAppWorkspace
+          {isTechnician && whatsappVisited && <WhatsAppWorkspace
             initialUrl={whatsappWorkspaceUrl}
             sessionContext={desktopAuth.session?.whatsappContext}
             requestSsoTicket={desktopAuth.session ? (nonce, workspaceOrigin) => issueDesktopWhatsAppTicket({

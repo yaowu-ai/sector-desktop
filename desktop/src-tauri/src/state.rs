@@ -13,6 +13,7 @@ pub struct AppState {
 
 #[derive(Clone, Default)]
 pub struct LicenseEntitlements {
+    pub user_role: i64,
     pub max_enabled_accounts: i64,
     pub max_devices: i64,
     pub daily_task_runs: i64,

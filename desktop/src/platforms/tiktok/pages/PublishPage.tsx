@@ -2,6 +2,8 @@ import { Alert, Button, Card, Descriptions, Form, Input, Modal, Select, Space, T
 import { FileText, FolderOpen, Play } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { usePlatformContext } from '../../../app/PlatformContext';
+import { useDesktopAuth } from '../../../app/DesktopAuthContext';
+import { DESKTOP_USER_ROLES } from '../../../app/routePermissions';
 import { PageHeader } from '../../../components/PageHeader';
 import { ProcessOutputPanel } from '../../../components/ProcessOutputPanel';
 import { AccountBrowserEnvironment } from '../../../components/AccountBrowserEnvironment';
@@ -13,10 +15,12 @@ import type { Account, PublishMode, PublishVideoSelection } from '../../../servi
 
 export function PublishPage() {
   const { currentPlatform } = usePlatformContext();
+  const { session } = useDesktopAuth();
+  const isTechnician = session?.userRole === DESKTOP_USER_ROLES.technician;
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [video, setVideo] = useState<PublishVideoSelection | null>(null);
   const [caption, setCaption] = useState('');
-  const [mode, setMode] = useState<PublishMode>('all');
+  const [mode, setMode] = useState<PublishMode>(isTechnician ? 'all' : 'single');
   const [ids, setIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [importing, setImporting] = useState(false);
@@ -28,6 +32,10 @@ export function PublishPage() {
   const mounted = useRef(true);
   const { busy } = usePublishingRun();
   useEffect(() => {
+    setMode(isTechnician ? 'all' : 'single');
+    setIds([]);
+  }, [isTechnician, session?.userId]);
+  useEffect(() => {
     mounted.current = true;
     let active = true;
     setLoading(true);
@@ -35,7 +43,10 @@ export function PublishPage() {
       .catch(value => { if (active) setError(String(value)); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; mounted.current = false; };
   }, [currentPlatform]);
-  const runAccounts = mode === 'all' ? accounts : ids.map(id => accounts.find(a => a.id === id)).filter((a): a is Account => Boolean(a));
+  const publishMode = isTechnician ? mode : 'single';
+  // A role change must not reuse a technician's previous batch selection.
+  const publishIds = isTechnician || mode === 'single' ? ids : [];
+  const runAccounts = publishMode === 'all' ? accounts : publishIds.map(id => accounts.find(a => a.id === id)).filter((a): a is Account => Boolean(a));
   const invalidCaption = caption.length > 4000 || caption.includes('\0');
   const showError = (value: unknown) => { const text = value instanceof Error ? value.message : String(value); setError(text); message.error(text); };
   const chooseVideo = async () => {
@@ -63,7 +74,7 @@ export function PublishPage() {
     if (!runAccounts.length) { showError('没有可执行的启用账号'); return; }
     try {
       // Snapshot before the confirmation: subsequent form edits never mutate this request.
-      const request = buildPublishRequest(crypto.randomUUID(), mode, ids, video?.path ?? '', caption);
+      const request = buildPublishRequest(crypto.randomUUID(), publishMode, publishIds, video?.path ?? '', caption);
       const accountSnapshot = [...runAccounts];
       Modal.confirm({ title: '确认发布视频', okText: '确认发布', cancelText: '取消', width: 620,
         content: <Descriptions column={1} bordered size="small" style={{ marginTop: 12 }}>
@@ -105,8 +116,8 @@ export function PublishPage() {
       </Card>
       <Card title="执行账号" loading={loading}>
         <Space direction="vertical" size={16} className="full-width">
-          <Select aria-label="账号执行范围" className="full-width" value={mode} onChange={value => { setMode(value); setIds([]); }} options={[{ value: 'all', label: `全部启用账号（${accounts.length}）` }, { value: 'single', label: '单账号' }, { value: 'selected', label: '多个账号' }]} />
-          {mode !== 'all' ? <Select aria-label="选择执行账号" className="full-width" mode={mode === 'selected' ? 'multiple' : undefined} value={mode === 'single' ? ids[0] : ids} onChange={value => setIds(Array.isArray(value) ? value : [value])} options={accounts.map(a => ({ value: a.id, label: a.id }))} placeholder="选择执行账号" /> : null}
+          {isTechnician ? <Select aria-label="账号执行范围" className="full-width" value={publishMode} onChange={value => { setMode(value); setIds([]); }} options={[{ value: 'all', label: `全部启用账号（${accounts.length}）` }, { value: 'single', label: '单账号' }, { value: 'selected', label: '多个账号' }]} /> : null}
+          {publishMode !== 'all' ? <Select aria-label="选择执行账号" className="full-width" mode={publishMode === 'selected' ? 'multiple' : undefined} value={publishMode === 'single' ? publishIds[0] : publishIds} onChange={value => setIds(Array.isArray(value) ? value : [value])} options={accounts.map(a => ({ value: a.id, label: a.id }))} placeholder="选择执行账号" /> : null}
           <Typography.Text>本次执行 {runAccounts.length} 个账号，共用同一视频与文案。</Typography.Text>
           <AccountBrowserEnvironment accounts={runAccounts} />
           <Button type="primary" icon={<Play size={16} />} loading={starting} disabled={!video || invalidCaption || importing || loading || busy || !runAccounts.length} onClick={confirmStart}>开始发布</Button>
