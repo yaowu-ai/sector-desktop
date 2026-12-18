@@ -28,9 +28,6 @@ const CUSTOMER_ROUTE_KEYS = new Set([
   'stats',
   'profile-stats',
   'gmail',
-  'whatsapp-settings',
-  'whatsapp-experience',
-  'whatsapp-diagnostics',
 ])
 
 export function normalizeDesktopUserRole(role: unknown): DesktopUserRole {
@@ -46,12 +43,12 @@ export function filterRoutesByRole<T extends Pick<AppRoute, 'key'>>(routes: T[],
   return routes.filter((route) => canAccessRoute(route.key, role))
 }
 
-export function canAccessPlatform(platform: Pick<PlatformDefinition, 'status'>, role: DesktopUserRole) {
+export function canAccessPlatform(platform: Pick<PlatformDefinition, 'id'>, role: DesktopUserRole) {
   if (role === DESKTOP_USER_ROLES.technician) return true
-  return platform.status === 'supported'
+  return platform.id === 'tiktok'
 }
 
-export function filterPlatformsByRole<T extends Pick<PlatformDefinition, 'status'>>(platforms: T[], role: DesktopUserRole) {
+export function filterPlatformsByRole<T extends Pick<PlatformDefinition, 'id'>>(platforms: T[], role: DesktopUserRole) {
   return platforms.filter((platform) => canAccessPlatform(platform, role))
 }
 

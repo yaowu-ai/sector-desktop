@@ -10,6 +10,8 @@ import {
 
 import { getPlatformDefinition, PLATFORMS } from '../platforms'
 import type { Platform, PlatformDefinition } from '../platforms'
+import { useDesktopAuth } from './DesktopAuthContext'
+import { canAccessPlatform, normalizeDesktopUserRole } from './routePermissions'
 
 export const PLATFORM_STORAGE_KEY = 'account-matrix-current-platform'
 export const DEFAULT_PLATFORM: Platform = 'tiktok'
@@ -27,18 +29,25 @@ interface PlatformContextState {
 const PlatformContext = createContext<PlatformContextState | null>(null)
 
 export function PlatformProvider({ children }: { children: ReactNode }) {
-  const [currentPlatform, setCurrentPlatformState] = useState<Platform>(() => {
+  const { session } = useDesktopAuth()
+  const userRole = normalizeDesktopUserRole(session?.userRole)
+  const [selectedPlatform, setCurrentPlatformState] = useState<Platform>(() => {
     const saved = window.localStorage.getItem(PLATFORM_STORAGE_KEY)
     return resolveInitialPlatform(saved)
   })
+  // Apply role restrictions before children render, including cached platforms.
+  const currentPlatform = canAccessPlatform(getPlatformDefinition(selectedPlatform), userRole)
+    ? selectedPlatform
+    : DEFAULT_PLATFORM
 
   useEffect(() => {
+    if (selectedPlatform !== currentPlatform) setCurrentPlatformState(currentPlatform)
     window.localStorage.setItem(PLATFORM_STORAGE_KEY, currentPlatform)
-  }, [currentPlatform])
+  }, [currentPlatform, selectedPlatform])
 
   const setCurrentPlatform = useCallback((platform: Platform) => {
-    setCurrentPlatformState(platform)
-  }, [])
+    setCurrentPlatformState(canAccessPlatform(getPlatformDefinition(platform), userRole) ? platform : DEFAULT_PLATFORM)
+  }, [userRole])
 
   const value = useMemo(
     () => ({

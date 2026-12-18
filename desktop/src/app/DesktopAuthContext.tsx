@@ -425,12 +425,13 @@ export function DesktopAuthProvider({
     const limits = readDesktopLicenseLimits(license);
     void setLicenseEntitlements({
       ...limits,
+      userRole: session?.userRole ?? 2,
       apiBaseUrl,
       accessToken: session?.accessToken ?? "",
       schedulerToken: session?.schedulerCredential?.schedulerToken ?? "",
       deviceFingerprint: getDeviceFingerprint(),
     }).catch(() => undefined);
-  }, [apiBaseUrl, license, session?.accessToken, session?.schedulerCredential?.schedulerToken]);
+  }, [apiBaseUrl, license, session?.accessToken, session?.userRole, session?.schedulerCredential?.schedulerToken]);
 
   const value = useMemo(
     () => ({
