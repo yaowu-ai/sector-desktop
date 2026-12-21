@@ -1,0 +1,359 @@
+{
+  "version": 3,
+  "mode": "code-bugfix",
+  "diagnosis_source": "direct-repository-evidence",
+  "active": false,
+  "phase": "terminal",
+  "terminal_state": "PASS",
+  "repository_root": "E:\\YAOWU\\yangHao\\account-matrix",
+  "direct_evidence_lock": {
+    "schema_version": 1,
+    "kind": "direct-evidence-lock",
+    "producer": "code-bugfix",
+    "lock_id": "local-upload-20261221",
+    "status": "DIRECT_EVIDENCE_LOCKED",
+    "locked_at": "2026-12-21T02:29:04.260Z",
+    "source_context": {
+      "analysis_class": "non-trivial",
+      "local_basis": "Reproduced with the repository build environment and isolated local Chrome input.",
+      "investigation_boundary": "Local TikTok publication CDP connection, supported Patchright dependency and regression checks",
+      "repository_root": "E:\\YAOWU\\yangHao\\account-matrix",
+      "code_revision": "2c3428e67d66e87722064395320654ddcb25cb7d",
+      "providers_used": [
+        "user",
+        "repository",
+        "local-command"
+      ],
+      "external_evidence_required": false,
+      "context7": {
+        "status": "N/A",
+        "reason": "Installed driver source and deterministic local browser execution cover the failure."
+      },
+      "deepwiki": {
+        "status": "N/A",
+        "reason": "Local provider checks and runner fully identify the call."
+      }
+    },
+    "failure_object": {
+      "trigger_input": "50 MiB local MP4 passed by path to the publication browser",
+      "state_environment": "Patchright 1.61.2 and local Chrome via CDP",
+      "failing_signal": "Cannot transfer files larger than 50Mb",
+      "actual_behavior": "The browser input rejects files from 52428800 bytes",
+      "expected_behavior": {
+        "statement": "Local video files can reach the browser input across the 50 MiB boundary",
+        "authority_evidence_ids": [
+          "E1"
+        ]
+      },
+      "affected_boundary": "Local TikTok publication CDP connection, supported Patchright dependency and regression checks",
+      "nearby_objects_not_accepted": [
+        "caption limit",
+        "server upload policy"
+      ]
+    },
+    "evidence": [
+      {
+        "id": "E1",
+        "provider": "user",
+        "kind": "user",
+        "summary": "Remove local video size limit",
+        "source_anchor": {
+          "type": "user-statement",
+          "ref": "Current request"
+        },
+        "captured_at": "2026-12-21T02:29:04.260Z",
+        "scope": "reported-instance",
+        "same_failure_object": true,
+        "same_causal_chain": false,
+        "proves": [
+          "expected behavior"
+        ],
+        "does_not_prove": [
+          "implementation cause",
+          "root cause",
+          "causal chain"
+        ],
+        "redacted": true
+      },
+      {
+        "id": "E2",
+        "provider": "repository",
+        "kind": "source",
+        "summary": "CDP validation only accepts localhost, IPv4 and IPv6 loopback",
+        "source_anchor": {
+          "type": "file-line",
+          "path": "src/browser_providers.py",
+          "ref": "src/browser_providers.py:1164",
+          "content_sha256": "2ed730432cafdd8954cccd3d0c8cc6898ee1458f2d89c208a1e7bfec4729dc08"
+        },
+        "captured_at": "2026-12-21T02:29:04.260Z",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "proves": [
+          "CDP validation only accepts localhost, IPv4 and IPv6 loopback"
+        ],
+        "does_not_prove": [
+          "TikTok server acceptance"
+        ],
+        "redacted": true
+      },
+      {
+        "id": "E3",
+        "provider": "repository",
+        "kind": "source",
+        "summary": "Both file input and file chooser receive the source path after file identity checks",
+        "source_anchor": {
+          "type": "file-line",
+          "path": "src/platforms/tiktok/publish.py",
+          "ref": "src/platforms/tiktok/publish.py:538",
+          "content_sha256": "a439bdc319550d637d4560e22786cc0bedb7b4233d789f8f283a6cbd2cba7f8f"
+        },
+        "captured_at": "2026-12-21T02:29:04.260Z",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "proves": [
+          "Both file input and file chooser receive the source path after file identity checks"
+        ],
+        "does_not_prove": [
+          "TikTok server acceptance"
+        ],
+        "redacted": true
+      },
+      {
+        "id": "E4",
+        "provider": "repository",
+        "kind": "source",
+        "summary": "Local video validation excludes empty files without a maximum",
+        "source_anchor": {
+          "type": "file-line",
+          "path": "desktop/src-tauri/src/commands/publishing.rs",
+          "ref": "desktop/src-tauri/src/commands/publishing.rs:51",
+          "content_sha256": "898cbc010a53e4b0a1914952f796f81d27750ab0e9870f72e5b68f3adba68275"
+        },
+        "captured_at": "2026-12-21T02:29:04.260Z",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "proves": [
+          "Local video validation excludes empty files without a maximum"
+        ],
+        "does_not_prove": [
+          "TikTok server acceptance"
+        ],
+        "redacted": true
+      },
+      {
+        "id": "E5",
+        "provider": "local-command",
+        "kind": "reproduction",
+        "summary": "git show 2c3428e:src/platforms/tiktok/runner.py line 497 uses default CDP. Local Chrome probe with that call accepted 52428799 bytes, rejected 52428800 and 52428801. Installed coreBundle.js lines 15107,15128,43884 mark default CDP nonlocal and check total size.",
+        "source_anchor": {
+          "type": "command",
+          "ref": "Local Patchright CDP file input boundary test on 2c3428e"
+        },
+        "captured_at": "2026-12-21T02:29:04.260Z",
+        "scope": "same-class",
+        "same_failure_object": true,
+        "same_causal_chain": true,
+        "proves": [
+          "git show 2c3428e:src/platforms/tiktok/runner.py line 497 uses default CDP. Local Chrome probe with that call accepted 52428799 bytes, rejected 52428800 and 52428801. Installed coreBundle.js lines 15107,15128,43884 mark default CDP nonlocal and check total size."
+        ],
+        "does_not_prove": [
+          "TikTok server acceptance"
+        ],
+        "redacted": true
+      }
+    ],
+    "equivalent_reproduction_reason": "A local HTML file input exercises the exact CDP transfer before any server request.",
+    "claims": [
+      {
+        "id": "C1",
+        "statement": "Publication connects to the validated local CDP browser without is_local=True",
+        "status": "root-cause",
+        "evidence_ids": [
+          "E2",
+          "E3",
+          "E4",
+          "E5"
+        ],
+        "does_not_prove": [
+          "server limits"
+        ],
+        "consumers": [
+          "causal_chain.A1",
+          "repair_handoff",
+          "red",
+          "green",
+          "audit"
+        ],
+        "challenge": "Could local file validation block large videos before the browser?",
+        "would_disprove": "The driver accepts the same path at 50 MiB over default CDP, or local validation rejects it first"
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "H1",
+        "statement": "Publication connects to the validated local CDP browser without is_local=True",
+        "status": "root-cause",
+        "claim_id": "C1",
+        "evidence_for_ids": [
+          "E2",
+          "E3",
+          "E4",
+          "E5"
+        ],
+        "evidence_against_ids": [],
+        "challenge": "Could local file validation block large videos before the browser?",
+        "would_disprove": "The driver accepts the same path at 50 MiB over default CDP, or local validation rejects it first"
+      },
+      {
+        "id": "H2",
+        "statement": "The desktop validator caps video size",
+        "status": "ruled-out",
+        "evidence_for_ids": [],
+        "evidence_against_ids": [
+          "E3",
+          "E4",
+          "E5"
+        ],
+        "challenge": "Could local file validation block large videos before the browser?",
+        "would_disprove": "No upper bound in selection or source validation"
+      }
+    ],
+    "directness_challenge": {
+      "challenge": "Could local file validation block large videos before the browser?",
+      "would_disprove": "The driver accepts the same path at 50 MiB over default CDP, or local validation rejects it first",
+      "evidence_ids": [
+        "E2",
+        "E3",
+        "E4",
+        "E5"
+      ],
+      "conclusion": "Selection has no upper bound. Independent local CDP transfer reproduces the exact error."
+    },
+    "causal_chain": {
+      "first_wrong_step": "Publication connects to the validated local CDP browser without is_local=True",
+      "first_wrong_step_edge_id": "A1",
+      "fix_interruption_point": "Set is_local on validated publication CDP connection",
+      "edges": [
+        {
+          "id": "A1",
+          "from": "Validated loopback browser",
+          "to": "Driver assumes remote file transfer",
+          "relation": "Publication connects to the validated local CDP browser without is_local=True",
+          "evidence_ids": [
+            "E2",
+            "E5"
+          ]
+        },
+        {
+          "id": "A2",
+          "from": "Driver assumes remote file transfer",
+          "to": "Local path at 50 MiB rejected",
+          "relation": "Size threshold applied before input receives file",
+          "evidence_ids": [
+            "E3",
+            "E5"
+          ]
+        }
+      ]
+    },
+    "contradictions": [],
+    "open_unknowns": [],
+    "repair_handoff": {
+      "readiness": "READY_FOR_DECISION",
+      "consumer": "$code-bugfix",
+      "root_cause_claim_id": "C1",
+      "repair_boundary": "Local TikTok publication CDP connection, supported Patchright dependency and regression checks",
+      "regression_observable": "Browser file input receives exact original byte lengths at and above 50 MiB through the publication connection",
+      "constraints": [
+        "Preserve loopback restriction, video identity, and caption validation"
+      ],
+      "risk_decisions": []
+    }
+  },
+  "direct_lock_acceptance": {
+    "accepted": true,
+    "accepted_lock_sha256": "2c50494de3100684ec082f8e929f1e1d2740c7bc2d8e342e7dbd1c517335a32a",
+    "source_anchors_current": true,
+    "checked_at": "2026-12-21T02:29:25.211Z"
+  },
+  "repair_authorized": true,
+  "operational_risk": {
+    "cache_invalidation": false,
+    "version_bump": false,
+    "historical_recompute": false,
+    "migration": false,
+    "data_repair": false,
+    "destructive_change": false,
+    "rollout_change": false,
+    "external_call_increase": false
+  },
+  "decision": {
+    "action": "auto-implement",
+    "reason": "Requested local upload fix, loopback validation stays in place and the build environment already has the required capability.",
+    "risk_approved": false,
+    "evidence_ids": [
+      "E1",
+      "E2",
+      "E5"
+    ]
+  },
+  "red_green": {
+    "red": {
+      "command": ".\\.runtime-build-venv\\Scripts\\python.exe -B .runtime-test\\probe_publication_size.py",
+      "result": "Only 52428799 bytes passed; default CDP rejected 52428800, 52428801 and 268435456 bytes with Cannot transfer files larger than 50Mb on direct input and rejected 268435456 via chooser. Unit test confirmed missing is_local.",
+      "same_failure_object": true,
+      "same_causal_chain": true
+    },
+    "green": {
+      "command": ".\\.runtime-build-venv\\Scripts\\python.exe -B .runtime-test\\probe_publication_size.py",
+      "result": "Local Chrome input returned exact lengths 52428799, 52428800, 52428801, 268435456 and chooser 268435456 through the publication session.",
+      "same_failure_object": true,
+      "same_causal_chain": true
+    }
+  },
+  "verification": [
+    {
+      "command": ".\\.runtime-build-venv\\Scripts\\python.exe -B .runtime-test\\probe_publication_size.py",
+      "passed": true
+    },
+    {
+      "command": "$env:PYTHONPATH='src'; .\\.runtime-build-venv\\Scripts\\python.exe -B -m unittest platforms.tiktok.test_publish_unit test_publish_schema_contract_unit test_tiktok_runner_profile_collection_unit test_ixbrowser_unit",
+      "result": "75 tests passed",
+      "passed": true
+    },
+    {
+      "command": "git diff --check",
+      "passed": true
+    }
+  ],
+  "changed_files": [
+    {
+      "path": "src/platforms/tiktok/runner.py",
+      "summary": "Enable local file paths for the loopback-validated publication CDP session",
+      "trace_to_claim_id": "C1"
+    },
+    {
+      "path": "requirements.txt",
+      "summary": "Require tested Patchright version supporting is_local",
+      "trace_to_claim_id": "C1"
+    },
+    {
+      "path": "src/platforms/tiktok/test_publish_unit.py",
+      "summary": "Reject remote CDP and assert local publication uses is_local",
+      "trace_to_claim_id": "C1"
+    }
+  ],
+  "gates": {
+    "direct_evidence_accepted": true,
+    "decision_closed": true,
+    "regression_closed": true,
+    "repair_closed": true,
+    "verification_closed": true,
+    "audit_closed": true
+  },
+  "blockers": []
+}

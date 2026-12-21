@@ -494,7 +494,9 @@ def run_tiktok_publication_session(account, config, conn, task_type):
         emit_browser_preview('opened',account['id'],session.profile_id,session.cdp_endpoint)
         test_cdp_endpoint(session.cdp_endpoint,timeout=5)
         manager, playwright = start_sync_playwright()
-        browser = playwright.chromium.connect_over_cdp(session.cdp_endpoint)
+        # The endpoint check enforces loopback. Let Chrome read the file directly
+        # so Patchright does not apply its 50 MiB remote transfer limit.
+        browser = playwright.chromium.connect_over_cdp(session.cdp_endpoint, is_local=True)
         page = choose_tiktok_page(browser.contexts[0])
         if not verify_only:
             store.phase(record_id,'authenticating')
