@@ -111,7 +111,7 @@ export function PublishPage() {
       <Card title="作品文案" extra={<Button icon={<FileText size={16} />} loading={importing} disabled={importing} onClick={() => fileInput.current?.click()}>导入 TXT / DOCX</Button>}>
         <input ref={fileInput} type="file" accept=".txt,.docx" hidden disabled={importing} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file && !importing) void importFile(file); }} />
         <Form layout="vertical"><Form.Item label="文案" help={invalidCaption ? '文案最多 4000 个字符，且不能包含无效控制字符；已保留完整原文，请修改后发布。' : '可直接输入，或导入 UTF-8 TXT / DOCX（最大 2 MiB）后继续编辑；允许空文案。'} validateStatus={invalidCaption ? 'error' : undefined}>
-          <Input.TextArea aria-label="作品文案" value={caption} onChange={event => setCaption(event.target.value)} disabled={importing} autoSize={{ minRows: 6, maxRows: 16 }} showCount={{ formatter: () => `${caption.length} / 4000` }} status={invalidCaption ? 'error' : undefined} />
+          <Input.TextArea aria-label="作品文案" placeholder="输入作品文案，话题标签以 # 开头，例如 #美食 #烹饪" value={caption} onChange={event => setCaption(event.target.value)} disabled={importing} autoSize={{ minRows: 6, maxRows: 16 }} showCount={{ formatter: () => `${caption.length} / 4000` }} status={invalidCaption ? 'error' : undefined} />
         </Form.Item></Form>
       </Card>
       <Card title="执行账号" loading={loading}>

@@ -149,6 +149,34 @@ class PublishSafetyTests(unittest.TestCase):
         self.assertEqual(result['status'], 'pending_confirmation')
         self.assertEqual(result['error_code'], 'post_id_unavailable')
 
+    def test_publication_uses_local_file_paths_only_after_loopback_validation(self):
+        from platforms.tiktok.runner import run_tiktok_publication_session
+
+        provider = MagicMock()
+        provider.name = 'bitbrowser'
+        playwright = MagicMock()
+        connect = playwright.chromium.connect_over_cdp
+        connect.side_effect = RuntimeError('stop after checking connection options')
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.dict('os.environ', {'AM_PUBLISH_BATCH_ID':'B1', 'AM_PUBLISH_RECORD_ID':'R1'}))
+            stack.enter_context(patch('platforms.tiktok.runner.provider_for_account', return_value=provider))
+            stack.enter_context(patch('platforms.tiktok.runner.bitbrowser_profile_id', return_value=''))
+            stack.enter_context(patch('platforms.tiktok.runner.emit_browser_preview'))
+            stack.enter_context(patch('platforms.tiktok.runner.start_sync_playwright', return_value=(MagicMock(), playwright)))
+            get = stack.enter_context(patch('browser_providers.requests.get'))
+            get.return_value.json.return_value = {}
+            account = {'id':'tiktok_1', 'platform':'tiktok'}
+            provider.start_session.return_value.cdp_endpoint = 'http://remote.invalid:9222'
+            run_tiktok_publication_session(account, {}, self.conn, 'publish')
+            get.assert_not_called()
+            connect.assert_not_called()
+
+            self.conn.execute("UPDATE publish_records SET status='queued' WHERE id='R1'")
+            endpoint = 'http://127.0.0.1:9222'
+            provider.start_session.return_value.cdp_endpoint = endpoint
+            run_tiktok_publication_session(account, {}, self.conn, 'publish')
+            connect.assert_called_once_with(endpoint, is_local=True)
+
     def test_publication_auth_failure_distinguishes_load_failure_from_logout(self):
         from auth_adapters import AuthResult, LoginState
         from platforms.tiktok.runner import run_tiktok_publication_session
