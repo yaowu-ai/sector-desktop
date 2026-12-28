@@ -35,6 +35,7 @@ class FakePage:
         self.goto_urls = []
 
     def goto(self, url, timeout=0):
+        self.url = url
         self.goto_urls.append((url, timeout))
 
 

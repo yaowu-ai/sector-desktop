@@ -3,12 +3,20 @@ from __future__ import annotations
 
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
+from platform_config import TIKTOK_FORYOU_URL
 
-TIKTOK_FORYOU_URL = "https://www.tiktok.com/foryou"
 TIKTOK_NAVIGATION_TIMEOUT_MS = 30_000
 TIKTOK_NAVIGATION_MAX_RETRIES = 3
 TIKTOK_POST_LOAD_WAIT_SECONDS = 15
+
+
+def tiktok_page_path(url: str) -> str | None:
+    parsed = urlsplit(url)
+    if parsed.scheme not in {"http", "https"} or parsed.hostname not in {"www.tiktok.com", "tiktok.com"}:
+        return None
+    return parsed.path.rstrip("/") or "/"
 
 
 def is_retryable_tiktok_navigation_error(exc: BaseException) -> bool:

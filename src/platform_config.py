@@ -3,6 +3,7 @@ from copy import deepcopy
 
 DEFAULT_PLATFORM = "tiktok"
 VALID_PLATFORMS = {"tiktok", "instagram", "whatsapp", "douyin"}
+TIKTOK_FORYOU_URL = "https://www.tiktok.com/foryou"
 DEFAULT_BROWSER_PROVIDER = "bitbrowser"
 VALID_BROWSER_PROVIDERS = {"bitbrowser", "builtin_chromium", "ixbrowser"}
 DEFAULT_AI_COMMENT_CONFIG = {

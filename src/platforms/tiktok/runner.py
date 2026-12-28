@@ -30,7 +30,7 @@ from platforms.registration.base import RegistrationStatus
 from platforms.registration.registry import adapter_for_platform
 from platforms.tiktok.auth import TikTokAuthAdapter, auto_login_enabled
 from platforms.tiktok.fyp import build_fyp_plan, run_tiktok_fyp
-from platforms.tiktok.navigation import navigate_tiktok_page
+from platforms.tiktok.navigation import TIKTOK_FORYOU_URL, navigate_tiktok_page, tiktok_page_path
 from platforms.tiktok.register import ensure_tiktok_google_login
 from platforms.tiktok.target import run_following_feed_engagement, run_target_engagement, run_target_follow
 
@@ -100,15 +100,23 @@ def requested_tiktok_task():
 
 def choose_tiktok_page(context):
     fallback = None
+    existing = None
     for page in context.pages:
         url = page.url or ""
-        if "tiktok.com" in url:
+        path = tiktok_page_path(url)
+        if path == "/foryou":
             page.bring_to_front()
             return page
+        if path is not None and existing is None:
+            existing = page
         if fallback is None and "console.bitbrowser.net" not in url:
             fallback = page
 
-    page = fallback or (context.pages[0] if context.pages else context.new_page())
+    # Leave login and verification pages to the authentication flow.
+    if existing and (tiktok_page_path(existing.url) or "").startswith(("/login", "/verify", "/captcha")):
+        existing.bring_to_front()
+        return existing
+    page = existing or fallback or (context.pages[0] if context.pages else context.new_page())
     try:
         navigate_tiktok_page(page)
     except Exception as exc:
@@ -133,7 +141,7 @@ def _legacy_visible_count(page, selector, timeout=800):
 def _legacy_detect_login_state(page):
     """Return (is_logged_in, detail) for the current TikTok page."""
     try:
-        page.goto("https://www.tiktok.com/foryou", timeout=60000)
+        page.goto(TIKTOK_FORYOU_URL, timeout=60000)
         page.wait_for_load_state("domcontentloaded", timeout=30000)
         time.sleep(3)
     except Exception as exc:

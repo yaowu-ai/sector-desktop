@@ -1,6 +1,8 @@
 """BitBrowser local API client."""
 import requests
 
+from platform_config import TIKTOK_FORYOU_URL
+
 
 class BitBrowserClient:
     def __init__(self, api_url="http://127.0.0.1:54345"):
@@ -150,6 +152,9 @@ class BitBrowserClient:
             "randomFingerprint": False,
             "workbench": "disable",
         }
+        # Match the desktop profile naming convention (TikTok by default).
+        if not name.lower().startswith(("instagram", "whatsapp", "douyin")):
+            payload["url"] = TIKTOK_FORYOU_URL
         if group_id:
             payload["groupId"] = group_id
 

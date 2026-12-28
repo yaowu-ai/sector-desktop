@@ -1843,13 +1843,12 @@ fn check_proxy_inner(
         .unwrap_or(false))
 }
 
-fn create_browser_profile(
-    api_url: &str,
+fn browser_profile_payload(
     name: &str,
     proxy_type: &str,
     proxy: &ProxyParts,
     group_id: Option<&str>,
-) -> Result<String, String> {
+) -> JsonValue {
     let mut payload = json!({
         "name": name,
         "proxyMethod": 2,
@@ -1864,10 +1863,23 @@ fn create_browser_profile(
         "randomFingerprint": false,
         "workbench": "disable"
     });
+    if infer_platform_from_name(&name.to_ascii_lowercase()) == "tiktok" {
+        payload["url"] = json!("https://www.tiktok.com/foryou");
+    }
     if let Some(group_id) = group_id.map(str::trim).filter(|value| !value.is_empty()) {
         payload["groupId"] = JsonValue::String(group_id.to_string());
     }
+    payload
+}
 
+fn create_browser_profile(
+    api_url: &str,
+    name: &str,
+    proxy_type: &str,
+    proxy: &ProxyParts,
+    group_id: Option<&str>,
+) -> Result<String, String> {
+    let payload = browser_profile_payload(name, proxy_type, proxy, group_id);
     let response = http_post_json(api_url, "/browser/update", &payload)?;
     ensure_api_success(&response, "BitBrowser create")?;
     let data = response.get("data").unwrap_or(&JsonValue::Null);
@@ -2703,6 +2715,18 @@ mod tests {
             evening_start: 103,
             evening_end: 104,
             first_ip_group: 500,
+        }
+    }
+
+    #[test]
+    fn only_tiktok_profiles_start_on_for_you() {
+        let proxy = parse_proxy("127.0.0.1:8080:user:secret").unwrap();
+        let payload = browser_profile_payload("tiktok_1", "http", &proxy, Some("group"));
+        assert_eq!(payload["url"], "https://www.tiktok.com/foryou");
+        assert_eq!(payload["groupId"], "group");
+        for name in ["instagram_1", "whatsapp_1", "douyin_1"] {
+            let payload = browser_profile_payload(name, "http", &proxy, None);
+            assert!(payload.get("url").is_none());
         }
     }
 
