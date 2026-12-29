@@ -256,6 +256,30 @@ export interface SyncApplyResult {
   saveResult: SaveResult
 }
 
+export interface KeywordGroup {
+  id: string
+  name: string
+  enabled: boolean
+  keywords: string[]
+  account_ids: string[]
+  strategy: 'random' | 'round_robin'
+}
+
+export interface KeywordWarmupSettings {
+  groups: KeywordGroup[]
+  keywords_per_session: [number, number]
+  videos_per_keyword: [number, number]
+  duration_minutes: [number, number]
+  like_probability: number
+  follows_per_session: [number, number]
+  comment: {
+    enabled: boolean
+    comments_per_session: [number, number]
+    min_video_comments: number
+    probability: number
+  }
+}
+
 export interface FypSettings {
   fypBrowseMinutes: [number, number]
   likeProbability: number
@@ -363,6 +387,35 @@ export interface StatsScopeRequest {
   days?: number
   startTs?: string
   endTs?: string
+}
+
+export interface KeywordRunRow {
+  runId: string
+  accountId: string
+  groupId: string
+  groupName: string
+  source: 'manual' | 'scheduler'
+  startedAt: string
+  endedAt: string | null
+  status: string
+  reason: string | null
+  keyword: string | null
+  wordReason: string | null
+  videos: number
+  duplicates: number
+  likes: number
+  follows: number
+  comments: number
+}
+
+export interface KeywordVideo {
+  id: number
+  videoId: string
+  ts: string
+  reason: string
+  likeResult: string | null
+  followResult: string | null
+  commentResult: string | null
 }
 
 export interface FypAccountStats {
@@ -696,7 +749,7 @@ export interface HomeSummary {
 
 export interface TaskRun {
   id: string
-  taskType: 'fyp' | 'warmup' | 'target_engagement' | 'target_follow' | 'following_feed_engagement' | 'tiktok_register' | 'scheduler' | 'gmail' | 'diagnostic'
+  taskType: 'fyp' | 'keyword' | 'warmup' | 'target_engagement' | 'target_follow' | 'following_feed_engagement' | 'tiktok_register' | 'scheduler' | 'gmail' | 'diagnostic'
   status: RunStatus
   accountIds: string[]
   startedAt?: string
@@ -927,6 +980,7 @@ export interface SqliteStatus {
 }
 
 export interface SchedulerSettings {
+  warmupType?: 'fyp' | 'keyword'
   firesPerDay: number
 }
 
@@ -938,6 +992,7 @@ export interface SchedulerAccountSettings {
 }
 
 export interface SchedulerSettingsPayload {
+  warmupType?: 'fyp' | 'keyword'
   firesPerDay: number
   accounts: SchedulerAccountSettings[]
 }
@@ -947,6 +1002,8 @@ export interface ConfigSnapshot {
   rawYaml: string
   accounts: Account[]
   fypSettings?: FypSettings
+  keywordWarmup?: KeywordWarmupSettings | null
+  keywordWarmupError?: string | null
   instagramWarmup?: InstagramWarmupSettings
   targetEngagement?: TargetEngagementSettings
   schedulerSettings?: SchedulerSettings
@@ -970,6 +1027,7 @@ export interface AccountsPayload {
 
 export interface PlatformTaskRequest {
   platform: Platform
+  keywordSettings?: KeywordWarmupSettings
   taskType: TaskRun['taskType'] | 'target'
   accountIds: string[]
   mode?: 'all' | 'single' | 'selected'

@@ -12,6 +12,8 @@ ACCOUNT_GAP_SECONDS = (30, 120)
 
 def publication_exit_code(summaries):
     """Keep task-specific exit contracts isolated from other platform tasks."""
+    if summaries and all(item.get("task_type") == "keyword" for item in summaries):
+        return int(any(item.get("status") != "ok" for item in summaries))
     if summaries and all(item.get('platform') == 'tiktok' and
                          item.get('task_type') in {'target_engagement', 'target_follow', 'following_feed_engagement'} for item in summaries):
         return 1 if any(item.get('status') == 'error' for item in summaries) else 0

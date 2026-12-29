@@ -8,9 +8,9 @@ from platform_config import ai_comment_config, target_engagement_config, warmup_
 from platforms.tiktok.actions import fyp_browse
 
 
-def build_fyp_plan(account, config, *, following=False):
+def build_fyp_plan(account, config, *, following=False, warmup=None):
     platform = account.get("platform", "tiktok")
-    da = warmup_config(config, platform)
+    da = warmup_config(config, platform) if warmup is None else warmup
     if following:
         target = target_engagement_config(config, platform)
         da = {**da,

@@ -158,7 +158,8 @@ class SchedulerQuotaTests(unittest.TestCase):
 
 
 class SchedulerDispatchTests(unittest.TestCase):
-    def run_job(self, *, enabled=True, participant=True, feed_enabled=True, manual_locked=False, fyp_only=False):
+    def run_job(self, *, enabled=True, participant=True, feed_enabled=True, manual_locked=False, fyp_only=False,
+                keyword_settings=None):
         with patch("log_retention.install_scheduler_logging"):
             import scheduler
         account = {"id": "acc", "platform": "tiktok", "enabled": True, "scheduled": True}
@@ -166,6 +167,9 @@ class SchedulerDispatchTests(unittest.TestCase):
         current = {"accounts": [{**account, "scheduled": enabled}], "platforms": {"tiktok": {
             "target_engagement": {"following_feed_enabled": feed_enabled, "participants": ["acc"] if participant else []},
         }}}
+        if keyword_settings is not None:
+            current["platforms"]["tiktok"].update(scheduler={"warmup_type": "keyword"},
+                                                   keyword_warmup=keyword_settings)
         stack = ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(patch.object(scheduler, "load_config", side_effect=[initial, current]))
@@ -192,6 +196,26 @@ class SchedulerDispatchTests(unittest.TestCase):
         acquire.assert_called_once()
         release.assert_called_once()
         finish.assert_called_once_with("fixture-job", "success", "")
+
+    def test_keyword_schedule_reserves_once_without_other_phases(self):
+        settings = {"groups": [dict(id="g", name="Skin", enabled=True, keywords=["skin", "face wash"],
+                                     strategy="round_robin", account_ids=["acc"])],
+                    "keywords_per_session": [1, 2], "videos_per_keyword": [1, 2],
+                    "duration_minutes": [1, 3], "like_probability": 0.3,
+                    "follows_per_session": [0, 1], "comment": {"enabled": False}}
+        config, reserve, run, _, release, finish = self.run_job(keyword_settings=settings)
+        reserve.assert_called_once_with("acc", "tiktok", include_following=False)
+        run.assert_called_once_with(account_id="acc", config_snapshot=config, task_type="scheduler_keyword")
+        release.assert_called_once()
+        self.assertEqual(finish.call_args.args[1], "success")
+
+    def test_keyword_unbound_never_reserves_or_falls_back(self):
+        for groups in ([], [dict(id="g", name="Skin", enabled=False, keywords=["one"], account_ids=["acc"])]):
+            _, reserve, run, _, release, finish = self.run_job(keyword_settings={"groups": groups})
+            reserve.assert_not_called()
+            run.assert_not_called()
+            release.assert_called_once()
+            self.assertEqual(finish.call_args.args[1], "skipped")
 
     def test_nonparticipant_only_runs_normal_warmup(self):
         _, reserve, run, _, release, _ = self.run_job(participant=False)

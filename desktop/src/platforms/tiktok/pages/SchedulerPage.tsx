@@ -118,6 +118,10 @@ export function SchedulerPage() {
   const [runHistory, setRunHistory] = useState<SchedulerJobRunRecord[]>([]);
   const [runHistoryDays, setRunHistoryDays] = useState<RunHistoryRange>(1);
   const [firesPerDay, setFiresPerDay] = useState(3);
+  const [warmupType, setWarmupType] = useState<"fyp" | "keyword">("fyp");
+  const [boundAccounts, setBoundAccounts] = useState<string[]>([]);
+  const [keywordError, setKeywordError] = useState<string>();
+  const draft = useRef(false);
   const scope = `${currentPlatform}:${runHistoryDays}`;
   scopeRef.current = scope;
   const [loading, setLoading] = useState(true);
@@ -135,10 +139,16 @@ export function SchedulerPage() {
       ),
     [rows],
   );
+  const missingBindings = warmupType === "keyword"
+    ? schedulableRows.filter(row => !boundAccounts.includes(row.id)).map(row => row.id)
+    : [];
+  const bindingError = warmupType === "keyword" && keywordError ? keywordError
+    : missingBindings.length ? "请先为以下调度账号绑定启用的关键词组：" + missingBindings.join("、") : undefined;
   const schedulerStartDisabledReason =
     processStatus.status === "running"
       ? "调度服务已在运行"
-      : schedulerDisabledReason(licenseLimits.scheduler, currentPlatform);
+      : schedulerDisabledReason(licenseLimits.scheduler, currentPlatform) || bindingError ||
+        (draft.current ? "请先保存调度配置" : undefined);
   const rowAccountIds = useMemo(
     () => new Set(rows.map((row) => row.id)),
     [rows],
@@ -222,17 +232,14 @@ export function SchedulerPage() {
         const snapshot = snapshotResult.value;
         const nextRunHistory = historyResult.value;
         const { config, process: nextProcess, health: nextHealth } = snapshot;
-        setRows(
-          config.accounts
-            .filter((account) => account.platform === currentPlatform)
-            .map(accountToRow),
-        );
+        setBoundAccounts((config.keywordWarmup?.groups ?? []).filter(g => g.enabled).flatMap(g => g.account_ids));
+        setKeywordError(config.keywordWarmupError ?? undefined);
+        if (!draft.current) {
+          setRows(config.accounts.filter((account) => account.platform === currentPlatform).map(accountToRow));
+          setWarmupType(config.schedulerSettings?.warmupType ?? "fyp");
+          setFiresPerDay(config.schedulerSettings?.firesPerDay ?? nextHealth.firesPerDay ?? 3);
+        }
         setRunHistory(nextRunHistory);
-        setFiresPerDay(
-          config.schedulerSettings?.firesPerDay ??
-            nextHealth.firesPerDay ??
-            3,
-        );
         setProcessStatus(nextProcess);
         setHealth(nextHealth);
       } catch (error) {
@@ -336,9 +343,11 @@ export function SchedulerPage() {
     setSaving(true);
     try {
       await saveSchedulerSettings({
+        warmupType,
         firesPerDay,
         accounts: rows.map(rowToSchedulerAccount),
       });
+      draft.current = false;
       message.success("调度配置已保存");
       await refresh();
     } catch (error) {
@@ -349,6 +358,7 @@ export function SchedulerPage() {
   };
 
   const updateIpGroup = (accountId: string, value: number | null) => {
+    draft.current = true;
     setRows((current) =>
       current.map((row) =>
         row.id === accountId
@@ -362,6 +372,7 @@ export function SchedulerPage() {
   };
 
   const updateScheduled = (accountId: string, scheduled: boolean) => {
+    draft.current = true;
     setRows((current) =>
       current.map((row) =>
         row.id === accountId
@@ -389,6 +400,7 @@ export function SchedulerPage() {
     const nextActiveHours = values.activeHours.map(
       (range) => [Number(range.start), Number(range.end)] as [number, number],
     );
+    draft.current = true;
     setRows((current) =>
       current.map((row) =>
         row.id === editingRow.id
@@ -406,13 +418,14 @@ export function SchedulerPage() {
     <>
       <PageHeader
         title="调度计划"
-        description="按平台和账号活跃时段生成本机时间排期。TikTok 先执行通用养号，再按开关和参与账号配置追加关注列表互动；目标号关注仅手动执行。"
+        description="按本机时间和账号活跃时段排期。调度养号类型独立于手动任务。"
         extra={
           <Space>
             <Button
               icon={<RefreshCw size={16} />}
               loading={loading || refreshing}
               onClick={() => {
+                draft.current = false;
                 void refresh({ showLoading: true });
                 void refreshBrowserStatuses().catch((error) => message.error(formatError(error)));
               }}
@@ -618,7 +631,7 @@ export function SchedulerPage() {
                 type="primary"
                 icon={<Save size={16} />}
                 loading={saving}
-                disabled={Boolean(
+                disabled={Boolean(bindingError) || Boolean(
                   schedulerDisabledReason(
                     licenseLimits.scheduler,
                     currentPlatform,
@@ -631,6 +644,14 @@ export function SchedulerPage() {
             }
           >
             <Space direction="vertical" size={16} className="full-width">
+              <Space wrap>
+                <Typography.Text>养号类型</Typography.Text>
+                <Segmented value={warmupType}
+                  options={[{ label: "推荐页养号", value: "fyp" }, { label: "关键词养号", value: "keyword" }]}
+                  onChange={value => { draft.current = true; setWarmupType(value as "fyp" | "keyword"); }} />
+              </Space>
+              {bindingError ? <Alert showIcon type="warning" message={bindingError} /> :
+                warmupType === "keyword" && <Typography.Text type="secondary">每个账号仅搜索自身绑定的关键词。</Typography.Text>}
               <Space>
                 <Typography.Text>每账号每日触发次数</Typography.Text>
                 <InputNumber
@@ -638,7 +659,7 @@ export function SchedulerPage() {
                   max={24}
                   precision={0}
                   value={firesPerDay}
-                  onChange={(value) => setFiresPerDay(Number(value ?? 0))}
+                  onChange={(value) => { draft.current = true; setFiresPerDay(Number(value ?? 0)); }}
                 />
               </Space>
               <Typography.Text type="secondary">

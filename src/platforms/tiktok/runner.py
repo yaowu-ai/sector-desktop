@@ -30,6 +30,8 @@ from platforms.registration.base import RegistrationStatus
 from platforms.registration.registry import adapter_for_platform
 from platforms.tiktok.auth import TikTokAuthAdapter, auto_login_enabled
 from platforms.tiktok.fyp import build_fyp_plan, run_tiktok_fyp
+from platforms.tiktok.keyword import build_keyword_plan, run_keyword_warmup
+from platforms.tiktok.keyword_history import KeywordHistory
 from platforms.tiktok.navigation import TIKTOK_FORYOU_URL, navigate_tiktok_page, tiktok_page_path
 from platforms.tiktok.register import ensure_tiktok_google_login
 from platforms.tiktok.target import run_following_feed_engagement, run_target_engagement, run_target_follow
@@ -91,7 +93,7 @@ def requested_tiktok_task():
         "registration": "tiktok_register",
     }
     value = aliases.get(value, value)
-    if value in {"fyp", "target_engagement", "target_follow", "following_feed_engagement", "tiktok_register", "full", "publish", "publish_verify"}:
+    if value in {"fyp", "keyword", "target_engagement", "target_follow", "following_feed_engagement", "tiktok_register", "full", "publish", "publish_verify"}:
         return value
     if value:
         raise ValueError(f"Unsupported TikTok task: {value}")
@@ -268,16 +270,33 @@ def ensure_tiktok_authenticated(page, account, config, conn, session=None,
 
 @observe_session
 def run_session(account, config, conn, *, task_type=None):
+    task_type = requested_tiktok_task() if task_type is None else task_type
+    if task_type not in {"keyword", "scheduler_keyword"}:
+        return _run_session(account, config, conn, task_type)
+    scheduled = task_type == "scheduler_keyword"
+    plan = build_keyword_plan(account, config, conn, scheduled=scheduled)
+    history = KeywordHistory(conn, plan["profile"], "scheduler" if scheduled else "manual")
+    plan["history"] = history
+    result = {}
+    try:
+        result = _run_session(account, config, conn, "keyword", plan)
+        result["task_run_id"] = history.run_id
+        return result
+    finally:
+        history.finish(result)
+
+
+def _run_session(account, config, conn, task_type, plan=None):
     account_id = account["id"]
     platform = account.get("platform", "tiktok")
-    task_type = requested_tiktok_task() if task_type is None else task_type
     scheduled = task_type in {"scheduler_fyp", "scheduler_following_feed_engagement"}
     if task_type == "tiktok_register":
         return run_tiktok_registration(account, config, conn)
     if task_type in {"publish", "publish_verify"}:
         return run_tiktok_publication_session(account, config, conn, task_type)
 
-    plan = build_fyp_plan(account, config) if task_type in {"fyp", "full"} or scheduled else None
+    if task_type in {"fyp", "full"} or scheduled:
+        plan = build_fyp_plan(account, config)
     if plan is not None:
         plan["attempted_likes"] = set()
         plan["attempted_reposts"] = set()
@@ -322,7 +341,8 @@ def run_session(account, config, conn, *, task_type=None):
 
     if provider.is_open(account, config):
         session_log(f"{account_id} | SKIP | profile already open", platform)
-        log_action(conn, platform, account_id, "session", "skip", "profile already open")
+        log_action(conn, platform, account_id, "keyword_session" if task_type == "keyword" else "session",
+                   "skip", "profile already open")
         summary["status"] = "skip"
         return summary
 
@@ -353,6 +373,10 @@ def run_session(account, config, conn, *, task_type=None):
             login_detail = auth_result.summary()
             if auth_result.state != LoginState.LOGGED_IN:
                 summary["status"] = "skip"
+                if task_type == "keyword":
+                    summary["status"] = "error"
+                    summary["end_reason"] = "auth_interrupted"
+                    log_action(conn, platform, account_id, "keyword_browse", "error", login_detail)
                 summary["error"] = login_detail
                 session_log(
                     f"{account_id} | SKIP | TikTok auth state={auth_result.state.value}: {auth_result.detail}",
@@ -381,6 +405,8 @@ def run_session(account, config, conn, *, task_type=None):
                     summary["error"] = "; ".join(summary["target_errors"]) or "target_engagement_failed"
 
             summary["status"] = "ok"
+            if task_type == "keyword":
+                summary.update(run_keyword_warmup(page, plan, conn))
             if task_type == "scheduler_following_feed_engagement":
                 following = run_following_feed_engagement(
                     page, account, config, conn,
@@ -421,7 +447,8 @@ def run_session(account, config, conn, *, task_type=None):
                 summary["target_outcome"] = following.get("outcome", "completed")
                 summary["target_errors"] = following.get("errors", [])
                 summary["error"] = "; ".join(summary["target_errors"]) or None
-            collect_profile_after_task(browser, account, summary, conn)
+            if task_type != "keyword" or summary["status"] == "ok":
+                collect_profile_after_task(browser, account, summary, conn)
 
             browser.close()
         finally:
@@ -441,7 +468,8 @@ def run_session(account, config, conn, *, task_type=None):
     except Exception as exc:
         summary["status"] = "error"
         summary["error"] = tiktok_network_error_detail(exc, action="session")
-        log_action(conn, platform, account_id, "session", "error", summary["error"])
+        log_action(conn, platform, account_id, "keyword_session" if task_type == "keyword" else "session",
+                   "error", summary["error"])
         session_log(f"{account_id} | ERROR | {summary['error']}", platform)
     finally:
         if auto_close_profile_enabled():

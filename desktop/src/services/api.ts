@@ -28,6 +28,9 @@ import type {
   CreateProfileRequest,
   CreateProfileResult,
   FypSettings,
+  KeywordWarmupSettings,
+  KeywordRunRow,
+  KeywordVideo,
   FypStatsSummary,
   FypVideoViewFilter,
   FypVideoViewRecord,
@@ -181,6 +184,18 @@ export function setLicenseEntitlements(payload: LicenseEntitlementsPayload) {
 
 export function saveAiCommentSettings(payload: AiCommentSettings) {
   return invoke<SaveResult>('save_ai_comment_settings', { payload })
+}
+
+export function queryKeywordRuns(filter: StatsScopeRequest) {
+  return invoke<KeywordRunRow[]>('query_keyword_runs', { filter })
+}
+
+export function queryKeywordVideos(runId: string, keyword: string) {
+  return invoke<KeywordVideo[]>('query_keyword_videos', { runId, keyword })
+}
+
+export function saveKeywordWarmup(payload: KeywordWarmupSettings) {
+  return invoke<SaveResult>('save_keyword_warmup', { payload })
 }
 
 export function saveFypSettings(payload: FypSettings, platform: Platform = 'tiktok') {

@@ -45,6 +45,7 @@ pub struct PythonRunRequest {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlatformTaskRequest {
+    keyword_settings: Option<crate::commands::config::keyword::Settings>,
     platform: String,
     task_type: String,
     account_ids: Vec<String>,
@@ -506,6 +507,7 @@ pub fn run_one_account(
         state.current_run.clone(),
         state.license_entitlements.clone(),
         PlatformTaskRequest {
+            keyword_settings: None,
             platform: "tiktok".to_string(),
             task_type: "fyp".to_string(),
             account_ids: vec![account_id],
@@ -528,6 +530,7 @@ pub fn run_all_accounts(state: State<'_, AppState>) -> Result<ProcessStartResult
         state.current_run.clone(),
         state.license_entitlements.clone(),
         PlatformTaskRequest {
+            keyword_settings: None,
             platform: "tiktok".to_string(),
             task_type: "fyp".to_string(),
             account_ids: Vec::new(),
@@ -548,6 +551,7 @@ pub fn run_selected_accounts(
         state.current_run.clone(),
         state.license_entitlements.clone(),
         PlatformTaskRequest {
+            keyword_settings: None,
             platform: "tiktok".to_string(),
             task_type: "fyp".to_string(),
             account_ids,
@@ -892,6 +896,7 @@ fn run_accounts(
         "warmupTask",
         account_ids,
         task_type,
+        HashMap::new(),
     )
 }
 
@@ -911,7 +916,7 @@ fn run_platform_task_inner(
     for account_id in &account_ids {
         validate_account_id(account_id)?;
     }
-    if !matches!(task_type.as_str(), "fyp" | "warmup" | "target_engagement" | "target_follow" | "following_feed_engagement") {
+    if !matches!(task_type.as_str(), "fyp" | "keyword" | "warmup" | "target_engagement" | "target_follow" | "following_feed_engagement") {
         return Err(format!(
             "taskType '{}' is not supported by run_platform_task in V1; platform='{}', accountIds='{}'",
             task_type,
@@ -921,7 +926,17 @@ fn run_platform_task_inner(
     }
     let capability = capability_for_task(&task_type)?;
     ensure_task_capability_entitled(&license_entitlements, capability)?;
-    reserve_daily_task_quota(&license_entitlements, &task_type)?;
+    let keyword_plans = if task_type == "keyword" {
+        if platform != "tiktok" || account_ids.is_empty() || request.mode.as_deref().map(str::trim) == Some("all") {
+            return Err("关键词养号仅支持已确认的 TikTok 账号".into());
+        }
+        crate::commands::config::keyword::confirmed_plans(
+            &load_config()?, request.keyword_settings, &account_ids,
+        )?
+    } else {
+        reserve_daily_task_quota(&license_entitlements, &task_type)?;
+        HashMap::new()
+    };
     if !account_ids.is_empty() {
         ensure_account_ids_belong_to_platform(&platform, &account_ids)
             .map_err(|error| format!("{}; capability='{}'", error, capability))?;
@@ -978,6 +993,7 @@ fn run_platform_task_inner(
         capability,
         account_ids,
         format!("{}_{}", platform, task_type),
+        keyword_plans,
     )
 }
 
@@ -988,6 +1004,7 @@ fn run_accounts_for_platform(
     capability: &str,
     account_ids: Vec<String>,
     task_type: String,
+    keyword_plans: HashMap<String, String>,
 ) -> Result<ProcessStartResult, String> {
     ensure_account_ids_belong_to_platform(platform, &account_ids)?;
     for account_id in &account_ids {
@@ -1004,6 +1021,7 @@ fn run_accounts_for_platform(
             .map_err(|_| "failed to lock process state".to_string())?;
         ensure_no_current_process(&run)?;
         reset_run_state(&mut run, &task_type);
+        run.keyword_plans = keyword_plans;
         run.queue = remaining;
     }
 
@@ -1076,10 +1094,29 @@ fn spawn_account_process(
         let mut run = run_state
             .lock()
             .map_err(|_| "failed to lock process state".to_string())?;
+        if task_type == "tiktok_keyword" {
+            let profile = run.keyword_plans.remove(&account_id).ok_or("缺少账号关键词计划")?;
+            env_vars.insert("AM_KEYWORD_PROFILE".into(), profile);
+        }
         for value in redactions {
             if !run.redactions.contains(&value) {
                 run.redactions.push(value);
             }
+        }
+    }
+    if task_type == "tiktok_keyword" {
+        // Each queued account is one ordinary warmup, regardless of word count.
+        let preflight = || {
+            ensure_account_can_execute_for_platform("tiktok", "warmupTask", &account_id)?;
+            let current = load_config()?.keyword_plan(&account_id)?;
+            if env_vars.get("AM_KEYWORD_PROFILE") != Some(&current) {
+                return Err("关键词配置已变更，请刷新后重新确认".to_string());
+            }
+            reserve_daily_task_quota(&license_entitlements, "fyp")
+        };
+        if let Err(error) = preflight() {
+            mark_start_failure(&run_state, &error);
+            return Err(error);
         }
     }
     spawn_process_with_env(
@@ -1098,6 +1135,7 @@ fn spawn_account_process(
 
 fn runtime_task_type(task_type: &str) -> &'static str {
     match task_type {
+        "tiktok_keyword" => "keyword",
         "tiktok_publish" => "publish",
         "tiktok_publish_verify" => "publish_verify",
         "tiktok_register" => "tiktok_register",
@@ -1429,6 +1467,12 @@ fn spawn_process_with_env_inner(
     let mut run = run_state
         .lock()
         .map_err(|_| "failed to lock process state".to_string())?;
+    if task_type == "tiktok_keyword" && (run.stop_after_current
+        || matches!(run.status.as_str(), "stopped" | "stopping")
+        || run.task_type.as_deref() != Some("tiktok_keyword"))
+    {
+        return Err("关键词养号任务已停止，未启动浏览器".into());
+    }
     if task_type.starts_with("tiktok_publish")
         && (run.stop_after_current || matches!(run.status.as_str(), "stopped" | "stopping"))
     {
@@ -2319,7 +2363,7 @@ fn account_ids_label(account_ids: &[String]) -> String {
 fn normalize_task_type(task_type: &str) -> Result<String, String> {
     let task_type = task_type.trim();
     match task_type {
-        "fyp" => Ok("fyp".to_string()),
+        "keyword" | "fyp" => Ok(task_type.to_string()),
         "warmup" => Ok("warmup".to_string()),
         "target" | "target_engagement" => Ok("target_engagement".to_string()),
         "target_follow" | "follow" => Ok("target_follow".to_string()),
@@ -2331,7 +2375,7 @@ fn normalize_task_type(task_type: &str) -> Result<String, String> {
 
 fn capability_for_task(task_type: &str) -> Result<&'static str, String> {
     match task_type {
-        "fyp" | "warmup" => Ok("warmupTask"),
+        "fyp" | "warmup" | "keyword" => Ok("warmupTask"),
         "target_engagement" | "target" | "target_follow" | "following_feed_engagement" => Ok("targetEngagement"),
         "scheduler" => Ok("scheduler"),
         "gmail" => Ok("gmailSetup"),
@@ -2673,6 +2717,8 @@ mod tests {
 
     #[test]
     fn runtime_task_type_maps_desktop_task_names() {
+        assert_eq!(runtime_task_type("tiktok_keyword"), "keyword");
+        assert_eq!(capability_for_task(&normalize_task_type("keyword").unwrap()).unwrap(), "warmupTask");
         assert_eq!(runtime_task_type("tiktok_fyp"), "fyp");
         assert_eq!(runtime_task_type("tiktok_target_follow"), "target_follow");
         assert_eq!(runtime_task_type("tiktok_following_feed_engagement"), "following_feed_engagement");

@@ -32,7 +32,7 @@ class RuntimeCrossPlatformBuildTests(unittest.TestCase):
         self.assertIn("build-macos-arm64:", workflow)
         self.assertIn("build-macos-x64:", workflow)
         self.assertIn("runs-on: windows-latest", workflow)
-        self.assertIn("runs-on: macos-14", workflow)
+        self.assertRegex(workflow, r"build-macos-arm64:\s+needs: prepare\s+runs-on: macos-15\s")
         self.assertIn("runs-on: macos-15-intel", workflow)
         self.assertIn(".\\desktop-build.ps1", workflow)
         self.assertIn("bash ./desktop-build-macos.sh", workflow)

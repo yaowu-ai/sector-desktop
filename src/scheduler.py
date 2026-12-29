@@ -34,7 +34,8 @@ from core import runtime as main_runtime
 from core.runner import run, find_account
 from core.runtime import acquire_lock, pid_alive, release_lock
 from runtime_config import resolve_config_path
-from platform_config import account_platform, following_feed_enabled_for_account, load_runtime_config, scheduler_config
+from platform_config import (account_platform, following_feed_enabled_for_account, keyword_warmup_config,
+                             load_runtime_config, scheduler_config)
 from browser_providers import (
     account_provider_name,
     bitbrowser_api_url,
@@ -214,6 +215,21 @@ def reserve_scheduler_task_quota(account_id, platform, *, include_following=Fals
     return payload.get("desc") or f"daily task quota check rejected account {account_id}", False
 
 
+def validate_keyword_schedule(account, config):
+    profile = keyword_warmup_config(config, account)
+    for key in ("keywords_per_session", "videos_per_keyword", "duration_minutes"):
+        low, high = profile[key]
+        if not 0 < low <= high or (key != "duration_minutes" and
+                                   (type(low) is not int or type(high) is not int)):
+            raise ValueError(f"{key} 范围无效")
+    comment = profile.get("comment") or {}
+    for low, high in (profile.get("follows_per_session", [0, 1]), comment.get("comments_per_session", [1, 2])):
+        if type(low) is not int or type(high) is not int or not 0 <= low <= high:
+            raise ValueError("关注或评论数量范围无效")
+    if not 0 <= profile.get("like_probability", 0.35) <= 1 or not 0 <= comment.get("probability", 0.25) <= 1:
+        raise ValueError("互动概率无效")
+
+
 def resolve_active_hours(account, cfg):
     """Account-specific active_hours, falling back to defaults."""
     platform = account_platform(account)
@@ -280,16 +296,25 @@ async def account_session_task(account_id, job_id=None):
                 run_account = find_account(run_config, account_id)
                 if not run_account.get("enabled", True) or not run_account.get("scheduled", True):
                     return ("skipped", "account disabled or removed from schedule")
+                mode = scheduler_config(run_config, account_platform(run_account)).get("warmup_type", "fyp")
+                if mode not in ("fyp", "keyword"):
+                    return ("skipped", "无效的调度养号类型")
+                if mode == "keyword":
+                    try:
+                        validate_keyword_schedule(run_account, run_config)
+                    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                        return ("skipped", f"关键词配置无效，{exc}")
                 quota_error, include_following = reserve_scheduler_task_quota(
                     account_id, account_platform(run_account),
-                    include_following=following_feed_enabled_for_account(run_account, run_config),
+                    include_following=mode == "fyp" and following_feed_enabled_for_account(run_account, run_config),
                 )
                 if quota_error:
                     return ("skipped", quota_error)
                 with account_login_environment(account_id):
                     summaries = run(
                         account_id=account_id, config_snapshot=run_config,
-                        task_type="scheduler_following_feed_engagement" if include_following else "scheduler_fyp",
+                        task_type=("scheduler_keyword" if mode == "keyword" else
+                                   "scheduler_following_feed_engagement" if include_following else "scheduler_fyp"),
                     )
             finally:
                 release_lock()
@@ -301,6 +326,9 @@ async def account_session_task(account_id, job_id=None):
                 return ("failed", failed[0].get("error") or "account run failed")
             if skipped:
                 return ("skipped", skipped[0].get("error") or "account run skipped")
+            if mode == "keyword":
+                item = summaries[0]
+                return ("success", f"关键词养号 · 观看 {item.get('videos', 0)} 条 · {item.get('end_reason', '')}")
             return ("success", "")
 
         try:

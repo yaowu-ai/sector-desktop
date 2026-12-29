@@ -4,6 +4,7 @@ Usage:
     python stats.py              # all time
     python stats.py --today      # today only
     python stats.py --days 7     # last 7 days
+    python stats.py --keyword-warmup --account acct --keyword skincare --json
     python stats.py --target     # brand-target engagement summary (combinable with --today/--days)
 """
 import argparse
@@ -109,6 +110,31 @@ def archived_stats(conn, since=None):
         "WHERE (? IS NULL OR ts >= ?) GROUP BY account_id, kind, handle",
         (since.isoformat() if since else None,) * 2,
     ).fetchall()
+
+
+def aggregate_keywords(since=None, *, account=None, group=None, keyword=None):
+    """Count distinct account runs, even when several words match the query."""
+    if not LOG_DB.is_file():
+        return []
+    conn = sqlite3.connect(LOG_DB)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='keyword_runs'").fetchone():
+            return []
+        rows = conn.execute("""
+            SELECT r.account_id, r.group_id, r.group_name, COUNT(DISTINCT r.run_id) AS tasks,
+                   COUNT(DISTINCT CASE WHEN r.status='error' THEN r.run_id END) AS errors,
+                   COALESCE(SUM(w.videos),0) AS videos, COALESCE(SUM(w.duplicates),0) AS duplicates,
+                   COALESCE(SUM(w.likes),0) AS likes, COALESCE(SUM(w.follows),0) AS follows,
+                   COALESCE(SUM(w.comments),0) AS comments
+              FROM keyword_runs r LEFT JOIN keyword_words w ON r.run_id=w.run_id
+             WHERE (?1 IS NULL OR r.started_at>=?1) AND (?2 IS NULL OR r.account_id=?2)
+               AND (?3 IS NULL OR r.group_id=?3) AND (?4 IS NULL OR w.keyword=?4)
+             GROUP BY r.account_id, r.group_id, r.group_name ORDER BY r.account_id, r.group_id
+        """, (since.isoformat() if since else None, account, group, keyword))
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
 
 
 def aggregate_target(since=None):
@@ -339,6 +365,10 @@ if __name__ == "__main__":
                         help="Stats for last N days")
     parser.add_argument("--today", action="store_true",
                         help="Today only (since 00:00 local)")
+    parser.add_argument("--keyword-warmup", action="store_true", help="TikTok keyword warmup totals")
+    parser.add_argument("--account")
+    parser.add_argument("--group-id")
+    parser.add_argument("--keyword")
     parser.add_argument("--target", action="store_true",
                         help="Brand-target engagement summary instead of FYP stats")
     parser.add_argument("--json", action="store_true",
@@ -354,7 +384,17 @@ if __name__ == "__main__":
         since = datetime.now() - timedelta(days=args.days)
         scope = f"Last {args.days} days"
 
-    if args.target:
+    if args.keyword_warmup:
+        rows = aggregate_keywords(since, account=args.account, group=args.group_id, keyword=args.keyword)
+        if args.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+        elif rows:
+            print("\t".join(rows[0]))
+            for row in rows:
+                print("\t".join(map(str, row.values())))
+        else:
+            print("No keyword warmup records")
+    elif args.target:
         by_account, by_handle = aggregate_target(since)
         if args.json:
             print(json.dumps(

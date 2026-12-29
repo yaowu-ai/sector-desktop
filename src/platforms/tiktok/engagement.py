@@ -216,7 +216,8 @@ def _confirm_target_like(page, expected_url, diagnostics):
     return (True, "liked") if consecutive_liked >= 2 else (False, "state_unconfirmed")
 
 
-def _like_target_video(page, mouse_state, *, attempted_likes=None, video_key=None, diagnostics=None):
+def _like_target_video(page, mouse_state, *, attempted_likes=None, video_key=None, diagnostics=None,
+                       before_click=None):
     diagnostics = diagnostics if diagnostics is not None else {}
     diagnostics.update(down_requests=0, up_requests=0, states=[], observed_clicks=None)
     if attempted_likes is not None and video_key in attempted_likes:
@@ -260,6 +261,10 @@ def _like_target_video(page, mouse_state, *, attempted_likes=None, video_key=Non
             event_probe = observe_target_like_events(control)
         except Exception:
             pass  # Missing diagnostics must not cause another click or block work.
+        if before_click is not None:
+            before_click()
+            if page.url != original_url or target_like_click_point(control, point) is None:
+                return False, "target_changed", False
         if attempted_likes is not None:
             attempted_likes.add(video_key)
         attempted = True

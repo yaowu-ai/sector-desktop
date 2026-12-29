@@ -179,6 +179,8 @@ class TargetRetryTests(unittest.TestCase):
 
     def test_newer_completed_record_prevents_recovering_stale_failure_log(self):
         runtime.log_action(self.conn, "tiktok", "acc", "target_engage", "fail", "brand/103 like=False comment=False")
+        # This test requires a strictly older failure, even on coarse Windows clocks.
+        self.conn.execute("UPDATE action_log SET ts='2020-01-01T00:00:00' WHERE id=last_insert_rowid()")
         runtime.record_target_engagement(self.conn, "tiktok", "acc", "brand", "103", True, True)
         self.assertEqual(runtime.get_target_retry_videos(self.conn, "tiktok", "acc", "brand"), [])
 
@@ -327,7 +329,8 @@ class TargetActionRetryTests(unittest.TestCase):
         diagnostics = {}
         with patch.object(engagement, "profile_follow_button", return_value=control):
             self.assertEqual(engagement.follow_target_profile(page, "brand", diagnostics=diagnostics), "unknown")
-        self.assertEqual(diagnostics["phase"], "initial_state")
+        self.assertEqual(diagnostics["phase"], "button_prepare")
+        control.click.assert_not_called()
         self.assertEqual(diagnostics["control"]["data-e2e"], "follow-button")
         self.assertEqual(diagnostics["control"]["url"], page.url)
 

@@ -95,6 +95,10 @@ pub(crate) fn clean_database(path: &Path, cutoff: &str, lock: &Path) -> Result<b
     }
     for (table, selection) in [
         (
+            "keyword_videos",
+            "SELECT id FROM keyword_videos WHERE ts < ?1 AND julianday(ts) IS NOT NULL LIMIT 500",
+        ),
+        (
             "fyp_video_views",
             "SELECT id FROM fyp_video_views v WHERE platform='tiktok'
             AND collected_at < ?1 AND updated_at < ?1
@@ -502,12 +506,20 @@ mod tests {
             (1,'tiktok','a','old','2026-10-01','2026-10-01'),
             (2,'tiktok','a','active','2026-10-01','2026-10-01'),
             (3,'tiktok','a','active','2026-11-25','2026-11-25');
+            CREATE TABLE keyword_videos(id INTEGER PRIMARY KEY,ts TEXT);
+            INSERT INTO keyword_videos VALUES (1,'2026-10-01'),(2,'2026-11-25');
+            CREATE TABLE keyword_words(videos INTEGER);
+            INSERT INTO keyword_words VALUES (2);
             CREATE TABLE scheduler_job_runs(job_id TEXT PRIMARY KEY,platform TEXT,status TEXT,ended_at TEXT);
             INSERT INTO scheduler_job_runs VALUES ('done','tiktok','success','2026-10-01'),('active','tiktok','running',NULL),('pending','tiktok','pending','2026-10-01'),('incomplete','tiktok','failed',NULL);
             CREATE TABLE target_follows(handle TEXT); INSERT INTO target_follows VALUES ('keep');").unwrap();
         for _ in 0..2 {
             clean_database(&db, "2026-11-18T12:00:00", &dir.join("run.lock")).unwrap();
         }
+        assert_eq!(conn.query_row("SELECT group_concat(id) FROM keyword_videos", [],
+            |r| r.get::<_, String>(0)).unwrap(), "2");
+        assert_eq!(conn.query_row("SELECT videos FROM keyword_words", [],
+            |r| r.get::<_, i64>(0)).unwrap(), 2);
         assert_eq!(
             conn.query_row(
                 "SELECT SUM(value) FROM action_stats_archive WHERE kind=1",

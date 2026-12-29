@@ -22,6 +22,7 @@ import { Copy, Database, FilterX, PlayCircle, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { usePlatformContext } from "../../../app/PlatformContext";
+import { KeywordRecords, useKeywordReport } from "./KeywordReport";
 import { PageHeader } from "../../../components/PageHeader";
 import { AssistantAnalyzeButton, AssistantEvidenceNotice, useAssistantEvidenceNavigation } from "../../../components/assistant/AssistantPageTools";
 import type { AssistantEvidence } from "../../../services/assistantTypes";
@@ -30,6 +31,7 @@ import {
   loadConfig,
   queryActionLogs,
   queryFypVideoViews,
+  queryKeywordRuns,
   queryTargetEngagements,
   queryTargetFollows,
 } from "../../../services/api";
@@ -39,6 +41,7 @@ import type {
   ActionLogFilter,
   FypVideoViewFilter,
   FypVideoViewRecord,
+  KeywordRunRow,
   Platform,
   TargetEngagementRecord,
   TargetFollowRecord,
@@ -96,6 +99,8 @@ const COMMON_STATUSES = [
 ];
 
 const ACTION_LABELS: Record<string, string> = {
+  keyword_browse: "关键词养号",
+  keyword_session: "关键词养号会话",
   fyp_browse: "通用养号任务",
   like: "点赞",
   follow: "关注",
@@ -146,6 +151,8 @@ export function ExecutionRecordPage() {
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("action-log");
+  const [keywordRows, setKeywordRows] = useState<KeywordRunRow[]>([]);
+  const keyword = useKeywordReport(keywordRows);
   const [assistantEvidence, setAssistantEvidence] = useState<AssistantEvidence | null>(null);
   const refreshVersion = useRef(0);
 
@@ -230,12 +237,17 @@ export function ExecutionRecordPage() {
         nextFypVideoViews,
         nextTargetEngagements,
         nextTargetFollows,
+        nextKeywords,
       ] = await Promise.all([
         getSqliteStatus(),
         queryActionLogs(actionFilter),
         queryFypVideoViews(fypVideoFilter),
         queryTargetEngagements(targetFilter),
         queryTargetFollows(targetFilter),
+        currentPlatform === "tiktok" ? queryKeywordRuns({
+          platform: "tiktok", accountId: sourceFilters.accountId, scope: "custom",
+          startTs: actionFilter.startTs, endTs: actionFilter.endTs,
+        }).catch(error => { message.error(formatError(error)); return []; }) : [],
       ]);
       if (version !== refreshVersion.current) return;
       setAccounts(
@@ -243,6 +255,7 @@ export function ExecutionRecordPage() {
       );
       setSqliteStatus(sqlite);
       setActionLogs(nextActionLogs);
+      setKeywordRows(nextKeywords);
       setFypVideoViews(nextFypVideoViews);
       setTargetEngagements(nextTargetEngagements);
       setTargetFollows(nextTargetFollows);
@@ -277,6 +290,7 @@ export function ExecutionRecordPage() {
   };
 
   const resetFilters = () => {
+    keyword.reset();
     setFilters(DEFAULT_FILTERS);
     void refresh(DEFAULT_FILTERS);
   };
@@ -299,7 +313,7 @@ export function ExecutionRecordPage() {
     <>
       <PageHeader
         title="执行记录"
-        description={`查询 ${currentPlatformDefinition.localeName} 的养号动作、目标互动和目标关注记录。`}
+        description={`查询 ${currentPlatformDefinition.localeName} 养号任务、关键词视频明细和互动记录。`}
         extra={
           <Space>
             <AssistantAnalyzeButton accountId={filters.accountId} timeRange={filters.timeRange} />
@@ -364,6 +378,7 @@ export function ExecutionRecordPage() {
                   style={{ width: 180 }}
                   onChange={(value) => updateFilter("accountId", value)}
                 />
+                {activeTab === "keyword" ? keyword.filters : <>
                 <Select
                   allowClear
                   showSearch
@@ -415,6 +430,7 @@ export function ExecutionRecordPage() {
                   style={{ width: 130 }}
                   onChange={(value) => updateFilter("videoCommented", value)}
                 />
+                </>}
                 <RangePicker
                   showTime
                   value={filters.timeRange}
@@ -455,6 +471,11 @@ export function ExecutionRecordPage() {
                       scroll={{ x: 1120 }}
                     />
                   ),
+                },
+                {
+                  key: "keyword",
+                  label: `关键词养号 ${new Set(keyword.filtered.map(r => r.runId)).size}`,
+                  children: <KeywordRecords rows={keyword.filtered} loading={loading} />,
                 },
                 {
                   key: "fyp-video-views",

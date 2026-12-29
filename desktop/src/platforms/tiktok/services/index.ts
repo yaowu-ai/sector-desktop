@@ -29,6 +29,7 @@ export {
   runTikTokRegisterBatch,
   saveCommentPools,
   saveFypSettings,
+  saveKeywordWarmup,
   saveSchedulerSettings,
   saveTargetEngagementSettings,
   startScheduler,

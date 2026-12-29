@@ -15,6 +15,8 @@ use crate::paths::{normalize, project_paths, ProjectPaths};
 use crate::security::{redact_line, redact_text};
 use crate::state::{AppState, LicenseEntitlements};
 
+pub mod keyword;
+
 const CONFIG_SCHEMA_VERSION: i64 = 1;
 const DEFAULT_BROWSER_PROVIDER: &str = "bitbrowser";
 const DEFAULT_LOGIN_METHOD: &str = "password";
@@ -107,6 +109,7 @@ struct AccountBrowserBitbrowserYaml {
 
 #[derive(Debug, Deserialize)]
 struct SchedulerYaml {
+    warmup_type: Option<String>,
     fires_per_day: Option<i64>,
     active_hours: Option<Vec<[f64; 2]>>,
 }
@@ -314,6 +317,7 @@ pub struct TargetEngagementPayload {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SchedulerSettingsPayload {
+    pub warmup_type: Option<String>,
     pub fires_per_day: i64,
     pub accounts: Vec<SchedulerAccountSettingsPayload>,
 }
@@ -454,6 +458,8 @@ pub struct ConfigSnapshot {
     config: Value,
     accounts: Vec<Account>,
     fyp_settings: Option<FypSettings>,
+    keyword_warmup: Option<keyword::Settings>,
+    keyword_warmup_error: Option<String>,
     instagram_warmup: Option<InstagramWarmupSettings>,
     target_engagement: Option<TargetEngagementSettings>,
     scheduler_settings: SchedulerSettings,
@@ -529,6 +535,10 @@ impl ConfigSnapshot {
                     .and_then(|scheduler| scheduler.get("fires_per_day"))
                     .and_then(Value::as_i64)
             })
+    }
+
+    pub fn validate_keyword_schedule(&self) -> Result<(), String> {
+        keyword::validate_schedule(&self.config)
     }
 }
 
@@ -688,6 +698,7 @@ pub struct TargetEngagementSettings {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SchedulerSettings {
+    warmup_type: String,
     fires_per_day: i64,
 }
 
@@ -949,6 +960,7 @@ pub fn save_accounts(
         }
     }
 
+    keyword::remove_stale_bindings(&mut config_value);
     ensure_enabled_account_limit(&config_value, &state)?;
     let next_yaml = serde_yaml::to_string(&config_value)
         .map_err(|err| format!("failed to serialize accounts.yaml: {}", err))?;
@@ -1285,6 +1297,12 @@ pub fn save_scheduler_settings(
 
     let mut scheduler_mapping =
         existing_platform_section_mapping(&config_value, "tiktok", "scheduler");
+    if let Some(mode) = payload.warmup_type.as_deref() {
+        if !matches!(mode, "fyp" | "keyword") {
+            return Err("无效的调度养号类型".into());
+        }
+        scheduler_mapping.insert(Value::String("warmup_type".into()), Value::String(mode.into()));
+    }
     scheduler_mapping.insert(
         Value::String("fires_per_day".to_string()),
         serde_yaml::to_value(payload.fires_per_day)
@@ -1363,6 +1381,7 @@ pub fn save_scheduler_settings(
             missing.join(", ")
         ));
     }
+    keyword::validate_schedule(&config_value)?;
 
     let next_yaml = serde_yaml::to_string(&config_value)
         .map_err(|err| format!("failed to serialize accounts.yaml: {}", err))?;
@@ -1581,9 +1600,15 @@ fn config_snapshot_without_recent_runs(paths: ProjectPaths, raw_yaml: String) ->
         &default_browser_provider,
     );
 
+    let (keyword_warmup, keyword_warmup_error) = match keyword::read(&config_value) {
+        Ok(settings) => (settings, None),
+        Err(error) => (None, Some(error)),
+    };
     Ok(ConfigSnapshot {
         paths,
         accounts,
+        keyword_warmup,
+        keyword_warmup_error,
         fyp_settings: map_fyp_settings(resolve_tiktok_warmup(&config)),
         instagram_warmup: map_instagram_warmup_settings(platform_section(
             &config_value,
@@ -4649,6 +4674,7 @@ fn map_target_engagement(target: Option<&TargetAccountsYaml>) -> Option<TargetEn
 
 fn map_scheduler_settings(scheduler: Option<&SchedulerYaml>) -> SchedulerSettings {
     SchedulerSettings {
+        warmup_type: scheduler.and_then(|s| s.warmup_type.clone()).unwrap_or_else(|| "fyp".into()),
         fires_per_day: scheduler
             .and_then(|scheduler| scheduler.fires_per_day)
             .unwrap_or(3),
@@ -4800,6 +4826,39 @@ accounts:
         assert_eq!(regular.accounts[0].active_hours(), lightweight.accounts[0].active_hours());
         assert_eq!(regular.scheduler_fires_per_day(), lightweight.scheduler_fires_per_day());
         assert!(lightweight.accounts[0].last_run_at.is_none());
+    }
+
+    #[test]
+    fn keyword_snapshot_is_independent_of_legacy_warmup() {
+        let original = minimal_yaml(legacy_account_yaml());
+        let payload = serde_json::from_value(serde_json::json!({
+            "groups": [{"id":"group-a","name":"护肤","enabled":true,"strategy":"random",
+                        "account_ids":["acct_1"],"keywords":["skincare","face wash"]}],
+            "duration_minutes":[10,20], "keywords_per_session":[2,4], "videos_per_keyword":[3,8],
+            "like_probability":0.35, "follows_per_session":[0,1],
+            "comment":{"enabled":false,"comments_per_session":[0,1],"probability":0.2,"min_video_comments":100}
+        })).unwrap();
+        let yaml = keyword::updated_yaml(&original, payload).unwrap();
+        assert!(validate_raw_yaml(&yaml).valid);
+        let loaded = config_snapshot_without_recent_runs(test_paths(), yaml).unwrap();
+        let ids = vec!["acct_1".to_string()];
+        let expected = || keyword::read(&loaded.config).unwrap();
+        let plans = keyword::confirmed_plans(&loaded, expected(), &ids).unwrap();
+        let plan: serde_json::Value = serde_json::from_str(&plans["acct_1"]).unwrap();
+        assert_eq!(plan["group_id"], "group-a");
+        assert!(plan.get("groups").is_none());
+        assert!(keyword::confirmed_plans(&loaded, None, &ids).is_err());
+        assert!(keyword::confirmed_plans(&loaded, expected(), &["missing".into()]).is_err());
+        let json = serde_json::to_value(loaded).unwrap();
+        assert_eq!(json["keywordWarmup"]["groups"][0]["account_ids"][0], "acct_1");
+        assert_eq!(json["keywordWarmup"]["groups"][0]["keywords"][1], "face wash");
+        assert_eq!(json["fypSettings"]["likeProbability"], 0.5);
+        assert!(json["keywordWarmupError"].is_null());
+
+        let invalid = original + "\nplatforms:\n  tiktok:\n    keyword_warmup: {}\n";
+        let snapshot = config_snapshot_without_recent_runs(test_paths(), invalid).unwrap();
+        assert!(snapshot.keyword_warmup_error.is_some());
+        assert!(snapshot.fyp_settings.is_some());
     }
 
     #[test]
