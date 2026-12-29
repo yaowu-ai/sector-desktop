@@ -1,6 +1,8 @@
 import json
 import subprocess
 import sys
+import tempfile
+import yaml
 from pathlib import Path
 
 
@@ -49,8 +51,19 @@ def test_diagnostic_json_with_template_config():
     )
     payload = json.loads(result.stdout)
     assert payload["status"] == "ok"
-    assert payload["accounts"]["total"] == 1
+    # The shipped template intentionally starts without customer accounts.
+    template = yaml.safe_load(TEMPLATE_CONFIG.read_text(encoding="utf-8-sig"))
+    assert payload["accounts"]["total"] == len(template["accounts"]) == 0
     assert payload["checks"]
+    with tempfile.TemporaryDirectory() as folder:
+        fixture = Path(folder) / "accounts.yaml"
+        for name in ("comments.txt", "comments_brand.txt"):
+            (fixture.parent / name).write_bytes((TEMPLATE_CONFIG.parent / name).read_bytes())
+        template["accounts"] = [{"platform": "tiktok", "id": "offline", "enabled": False}]
+        fixture.write_text(yaml.safe_dump(template), encoding="utf-8")
+        populated = run_cli("diagnostic", "--json", "--config", str(fixture), "--data-dir", str(data_dir))
+        populated_payload = json.loads(populated.stdout)
+        assert populated_payload["status"] == "ok" and populated_payload["accounts"]["total"] == 1
 
 
 def test_pyinstaller_spec_exists():

@@ -3,6 +3,7 @@ from copy import deepcopy
 
 DEFAULT_PLATFORM = "tiktok"
 VALID_PLATFORMS = {"tiktok", "instagram", "whatsapp", "douyin"}
+TIKTOK_FORYOU_URL = "https://www.tiktok.com/foryou"
 DEFAULT_BROWSER_PROVIDER = "bitbrowser"
 VALID_BROWSER_PROVIDERS = {"bitbrowser", "builtin_chromium", "ixbrowser"}
 DEFAULT_AI_COMMENT_CONFIG = {
@@ -63,6 +64,33 @@ def warmup_config(config, platform=DEFAULT_PLATFORM):
     if isinstance(current, dict):
         return current
     return ((config or {}).get("defaults") or {}).get("daily_actions") or {}
+
+
+def keyword_warmup_config(config, account):
+    """Return the TikTok account's profile without exposing other groups or bindings."""
+    if account_platform(account) != "tiktok" or not account.get("id"):
+        raise ValueError("关键词养号需要 TikTok 账号")
+    settings = platform_root(config).get("keyword_warmup") or {}
+    matches = [group for group in settings.get("groups", [])
+               if isinstance(group.get("account_ids"), list)
+               and account["id"] in group["account_ids"]]
+    if len(matches) != 1 or matches[0].get("enabled") is not True:
+        raise ValueError(f"账号 {account['id']} 需要绑定一个已启用的关键词组")
+    group = matches[0]
+    if not isinstance(group.get("keywords"), list):
+        raise ValueError("关键词列表无效")
+    words = list(dict.fromkeys(word.strip() for word in group["keywords"]
+                               if isinstance(word, str) and word.strip()))
+    if not words or group.get("strategy") not in ("random", "round_robin"):
+        raise ValueError("关键词或选词策略无效")
+    return {
+        **deepcopy({key: value for key, value in settings.items() if key != "groups"}),
+        "account_id": account["id"],
+        "group_id": group["id"],
+        "group_name": group["name"],
+        "strategy": group["strategy"],
+        "keywords": words,
+    }
 
 
 def target_engagement_config(config, platform=DEFAULT_PLATFORM):

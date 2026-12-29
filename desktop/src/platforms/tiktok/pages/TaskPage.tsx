@@ -8,6 +8,7 @@
   InputNumber,
   Modal,
   Row,
+  Segmented,
   Select,
   Space,
   Spin,
@@ -20,6 +21,7 @@ import { Play, RefreshCw, Save, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { PageHeader } from "../../../components/PageHeader";
+import { KeywordWarmupPanel } from "./KeywordWarmupPanel";
 import { ProcessOutputPanel } from "../../../components/ProcessOutputPanel";
 import { AccountBrowserEnvironment } from "../../../components/AccountBrowserEnvironment";
 import { usePlatformContext } from "../../../app/PlatformContext";
@@ -63,6 +65,8 @@ const DEFAULT_FYP_SETTINGS: FypSettings = {
 export function TaskPage() {
   const { currentPlatform, currentPlatformDefinition } = usePlatformContext();
   const [form] = Form.useForm();
+  const [warmupType, setWarmupType] = useState("fyp");
+  const keywordMode = currentPlatform === "tiktok" && warmupType === "keyword";
   const [snapshot, setSnapshot] = useState<ConfigSnapshot | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountMode, setAccountMode] = useState<AccountMode>("all");
@@ -297,6 +301,33 @@ export function TaskPage() {
       />
 
       <Spin spinning={loading}>
+        {currentPlatform === "tiktok" && (
+          <Segmented
+            aria-label="养号类型"
+            style={{ marginBottom: 16 }}
+            value={warmupType}
+            onChange={setWarmupType}
+            options={[
+              { label: "推荐页养号", value: "fyp" },
+              { label: "关键词养号", value: "keyword" },
+            ]}
+          />
+        )}
+        {currentPlatform === "tiktok" && snapshot && !loading && (
+          <div hidden={!keywordMode}>
+            <KeywordWarmupPanel
+              accounts={accounts}
+              initial={snapshot.keywordWarmup}
+              error={snapshot.keywordWarmupError}
+              running={watchingRun || startingTask}
+              onStarted={() => {
+                setRunStatus(null);
+                setWatchingRun(true);
+              }}
+            />
+          </div>
+        )}
+        <div hidden={keywordMode}>
         <Row gutter={[16, 16]}>
           <Col xs={24} xl={14}>
             <Card
@@ -405,10 +436,11 @@ export function TaskPage() {
             </Card>
           </Col>
 
-          <Col span={24}>
-            <ProcessOutputPanel title="任务运行输出" />
-          </Col>
         </Row>
+        </div>
+        <div style={{ marginTop: 16 }}>
+          <ProcessOutputPanel title="任务运行输出" />
+        </div>
       </Spin>
     </>
   );

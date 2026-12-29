@@ -29,7 +29,7 @@ try {
   if ($LASTEXITCODE -ne 0) {
     throw "runtime manifest generation failed with exit code $LASTEXITCODE"
   }
-  $runtimeExeName = if ($IsWindows -or $env:OS -eq "Windows_NT") {
+  $runtimeExeName = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
     "account-matrix-runtime.exe"
   } else {
     "account-matrix-runtime"

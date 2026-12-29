@@ -28,6 +28,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { usePlatformContext } from "../../../app/PlatformContext";
+import { useKeywordReport } from "./KeywordReport";
 import { useDesktopAuth } from "../../../app/DesktopAuthContext";
 import { PageHeader } from "../../../components/PageHeader";
 import { AssistantAnalyzeButton } from "../../../components/assistant/AssistantPageTools";
@@ -35,6 +36,7 @@ import {
   getSqliteStatus,
   loadConfig,
   queryFypStats,
+  queryKeywordRuns,
   queryTargetStats,
 } from "../../../services/api";
 import { readDesktopLicenseLimits } from "../../../services/desktopApi";
@@ -42,6 +44,7 @@ import type {
   Account,
   FypAccountStats,
   FypStatsSummary,
+  KeywordRunRow,
   Platform,
   StatsScope,
   StatsScopeRequest,
@@ -58,7 +61,7 @@ type TimeRange = [Dayjs, Dayjs] | null;
 
 interface FilterState {
   accountId?: string;
-  taskType?: "fyp" | "target";
+  taskType?: "fyp" | "target" | "keyword";
   scope: StatsScope;
   days: number;
   timeRange: TimeRange;
@@ -102,6 +105,10 @@ export function StatsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [sqliteStatus, setSqliteStatus] = useState<SqliteStatus | null>(null);
   const [fypStats, setFypStats] = useState<FypStatsSummary>(EMPTY_FYP_STATS);
+  const [keywordRows, setKeywordRows] = useState<KeywordRunRow[]>([]);
+  const keyword = useKeywordReport(useMemo(() => keywordRows.filter(row =>
+    !filters.accountId || row.accountId === filters.accountId), [keywordRows, filters.accountId]));
+  const showKeyword = currentPlatform === "tiktok" && (!filters.taskType || filters.taskType === "keyword");
   const [targetStats, setTargetStats] =
     useState<TargetStatsSummary>(EMPTY_TARGET_STATS);
   const [loading, setLoading] = useState(true);
@@ -146,18 +153,23 @@ export function StatsPage() {
 
     setLoading(true);
     try {
-      const [snapshot, sqlite, nextFypStats, nextTargetStats] =
+      const [snapshot, sqlite, nextFypStats, nextTargetStats, nextKeywords] =
         await Promise.all([
           loadConfig(),
           getSqliteStatus(),
           queryFypStats(request),
           queryTargetStats(request),
+          currentPlatform === "tiktok" ? queryKeywordRuns(request).catch(error => {
+            message.error(formatError(error));
+            return [];
+          }) : [],
         ]);
       setAccounts(
         snapshot.accounts.filter((account) => account.platform === currentPlatform),
       );
       setSqliteStatus(sqlite);
       setFypStats(nextFypStats);
+      setKeywordRows(nextKeywords);
       setTargetStats(nextTargetStats);
     } catch (error) {
       message.error(formatError(error));
@@ -185,7 +197,16 @@ export function StatsPage() {
       message.warning("当前套餐不支持 CSV 导出");
       return;
     }
-    const rows = buildCsvRows(displayedFypStats, displayedTargetStats);
+    const rows = filters.taskType === "keyword" ? [] : buildCsvRows(displayedFypStats, displayedTargetStats);
+    if (showKeyword && keyword.totals.length) {
+      if (rows.length) rows.push([]);
+      rows.push(["关键词养号", "名称", "任务数", "失败任务", "有效观看", "重复跳过", "点赞", "关注", "评论"]);
+      for (const row of keyword.totals) {
+        const name = /^[=+@\-\t\r]/.test(row.name) ? "'" + row.name : row.name;
+        rows.push([keyword.dimension, name, ...[row.runs, row.failed, row.videos, row.duplicates,
+          row.likes, row.follows, row.comments].map(String)]);
+      }
+    }
     if (rows.length === 0) {
       message.warning("当前筛选范围没有可导出的统计");
       return;
@@ -200,7 +221,7 @@ export function StatsPage() {
     <>
       <PageHeader
         title="统计报表"
-        description={`汇总 ${currentPlatformDefinition.localeName} 的养号与关注列表浏览、目标关注和历史目标互动统计。关注列表浏览并入养号统计。`}
+        description={`汇总 ${currentPlatformDefinition.localeName} 的养号和互动数据。关键词养号独立统计，关注列表浏览仍计入普通养号。`}
         extra={
           <Space>
             <AssistantAnalyzeButton accountId={filters.accountId} timeRange={filters.timeRange} scope={filters.scope} days={filters.days} />
@@ -265,7 +286,8 @@ export function StatsPage() {
                   placeholder="任务类型"
                   value={filters.taskType}
                   options={[
-                    { value: "fyp", label: "养号" },
+                    { value: "fyp", label: "普通养号" },
+                    { value: "keyword", label: "关键词养号" },
                     { value: "target", label: "目标互动" },
                   ]}
                   style={{ width: 150 }}
@@ -305,6 +327,10 @@ export function StatsPage() {
           </Card>
         </Col>
 
+        {showKeyword && (filters.taskType === "keyword" || keywordRows.length > 0) && (
+          <Col span={24}><Card title="关键词养号统计" loading={loading}>{keyword.summary}</Card></Col>
+        )}
+        {filters.taskType !== "keyword" && <>
         <Col xs={24} md={8} xl={4}>
           <Card>
             <Statistic
@@ -429,6 +455,7 @@ export function StatsPage() {
             />
           </Card>
         </Col>
+        </>}
       </Row>
     </>
   );

@@ -122,6 +122,25 @@ test('assistant data scope has no date picker and can clear explicit page contex
   const context = component.props.children[1]; context.props.children[1].props.onClick(); assert.equal(cleared, true);
 });
 
+test('keyword report counts distinct runs and preserves independent word totals', () => {
+  const { summarizeKeywords } = load('platforms/tiktok/pages/KeywordReport.tsx', { '../../../services/api': {} });
+  const base = { accountId: 'a', groupId: 'g', groupName: 'Skin', runId: 'r1', keyword: 'care',
+    status: 'ok', videos: 2, duplicates: 0, likes: 1, follows: 0, comments: 1 };
+  const rows = [base, { ...base, keyword: 'face wash', videos: 1, duplicates: 1 },
+    { ...base, accountId: 'b', runId: 'r2', status: 'error' }];
+  const [first, second] = summarizeKeywords(rows, 'account');
+  assert.equal(first.runs, 1);
+  assert.equal(first.videos, 3);
+  assert.equal(second.failed, 1);
+  const [group] = summarizeKeywords(rows, 'group');
+  assert.equal(group.runs, 2);
+  assert.equal(group.videos, 5);
+  assert.equal(group.duplicates, 1);
+  const words = summarizeKeywords(rows, 'word');
+  assert.equal(words[0].runs, 2);
+  assert.equal(words[1].runs, 1);
+});
+
 test('pending evidence navigation wins the real page initial fetch race', async () => {
   const effects = [], states = [], calls = [], listeners = new Map();
   const hooks = { ...React, useState(initial) {
@@ -137,8 +156,9 @@ test('pending evidence navigation wins the real page initial fetch race', async 
   });
   const api = { loadConfig: async () => ({ accounts: [] }), getSqliteStatus: async () => ({ exists: true }),
     queryActionLogs: async filter => { calls.push(filter); return [{ id: filter.accountId ? 1 : 2, platform: 'tiktok', accountId: filter.accountId ?? 'baseline' }]; },
-    queryFypVideoViews: async () => [], queryTargetEngagements: async () => [], queryTargetFollows: async () => [] };
+    queryKeywordRuns: async () => [], queryFypVideoViews: async () => [], queryTargetEngagements: async () => [], queryTargetFollows: async () => [] };
   const page = load('platforms/tiktok/pages/ExecutionRecordPage.tsx', { window, react: hooks,
+    './KeywordReport': load('platforms/tiktok/pages/KeywordReport.tsx', { react: hooks, '../../../services/api': api }),
     '../../../app/PlatformContext': { usePlatformContext: () => ({ currentPlatform: 'tiktok', currentPlatformDefinition: { localeName: 'TikTok' } }) },
     '../../../components/PageHeader': { PageHeader: () => null }, '../../../components/assistant/AssistantPageTools': tools,
     '../../../services/api': api, '../..': { getPlatformLabel: value => value },

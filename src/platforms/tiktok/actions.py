@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from ai_comment import generate_ai_comment, has_video_context, read_api_key_from_env
 from core.runtime import log_action, record_fyp_video_view, update_fyp_video_interactions
 from human_mouse import MouseState, human_click_locator
+from platforms.tiktok.navigation import TIKTOK_FORYOU_URL, tiktok_page_path
 from platforms.tiktok.video_info import capture_active_video_info
 from platforms.tiktok.target_page import toggle_state
 
@@ -727,9 +728,15 @@ def fyp_browse(
 
 def open_tiktok_feed(page, feed="foryou"):
     """Open TikTok's For You or Following feed using visible UI labels."""
-    page.goto("https://www.tiktok.com/foryou", timeout=60000)
+    page.goto(TIKTOK_FORYOU_URL, timeout=60000)
     human_pause(2, 4)
     if str(feed or "foryou").strip().lower() != "following":
+        # Retry a homepage or Explore redirect once, without retrying login/challenge pages.
+        if tiktok_page_path(page.url) in {"/", "/explore"}:
+            page.goto(TIKTOK_FORYOU_URL, timeout=60000)
+            human_pause(2, 4)
+        if tiktok_page_path(page.url) != "/foryou":
+            raise RuntimeError("foryou_feed_navigation_unconfirmed: 未进入 TikTok 推荐页，已停止浏览")
         return
 
     labels = re.compile(r"^(Following|关注|已关注|正在关注|關注|已關注|正在關注)$", re.I)

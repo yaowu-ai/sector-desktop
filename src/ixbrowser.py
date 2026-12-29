@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
+from platform_config import TIKTOK_FORYOU_URL
+
 try:
     from ixbrowser_local_api import IXBrowserClient as SDKClient
     from ixbrowser_local_api import Preference, Profile, Proxy
@@ -160,7 +162,7 @@ class IXBrowserClient:
 
         profile = Profile()
         profile.name = name
-        profile.set_custom_page("https://www.tiktok.com/")
+        profile.set_custom_page(TIKTOK_FORYOU_URL)
         profile.random_color()
         if group_id not in (None, ""):
             profile.group_id = int(group_id) if str(group_id).isdigit() else group_id

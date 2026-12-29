@@ -309,6 +309,7 @@ fn scheduler_quota_env(
 
 fn scheduler_login_credentials() -> Result<String, String> {
     let config = load_config()?;
+    config.validate_keyword_schedule()?;
     let mut credentials = HashMap::new();
 
     for account in config.accounts().iter().filter(|account| {

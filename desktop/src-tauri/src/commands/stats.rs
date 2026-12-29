@@ -8,6 +8,8 @@ use crate::commands::config::load_config;
 use crate::paths::project_paths;
 use crate::security::redact_line;
 
+pub mod keyword;
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeSummary {
