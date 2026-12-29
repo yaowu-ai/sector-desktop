@@ -14,6 +14,13 @@ class RuntimeCrossPlatformBuildTests(unittest.TestCase):
         self.assertIn("Tauri runtime resource missing executable", script)
         self.assertIn("account-matrix-runtime.exe", script)
 
+    def test_both_builds_boot_the_frozen_scheduler_before_copying_resources(self):
+        for name, copy_step in (("build-runtime.ps1", "if ($CopyToTauriResources)"),
+                                ("build-runtime.sh", 'if [[ "${COPY_TO_TAURI_RESOURCES}"')):
+            with self.subTest(script=name):
+                script = (self.repo / "runtime" / name).read_text(encoding="utf-8")
+                self.assertLess(script.index("runtime/check_scheduler.py"), script.index(copy_step))
+
     def test_macos_runtime_build_validates_native_runtime_not_windows_exe(self):
         script = (self.repo / "runtime" / "build-runtime.sh").read_text(encoding="utf-8")
 

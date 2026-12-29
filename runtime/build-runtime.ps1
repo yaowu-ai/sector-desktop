@@ -51,6 +51,10 @@ try {
   if ($profileStats.status -ne "ok") {
     throw "runtime profile-stats smoke returned status $($profileStats.status)"
   }
+  & $pythonExe @pythonArgs runtime/check_scheduler.py $runtimeExe
+  if ($LASTEXITCODE -ne 0) {
+    throw "runtime scheduler health check failed with exit code $LASTEXITCODE"
+  }
 
   if ($CopyToTauriResources) {
     $target = Join-Path $repo "desktop/src-tauri/resources/runtime"
