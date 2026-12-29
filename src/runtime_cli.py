@@ -146,10 +146,27 @@ def cmd_run(args):
     return publication_exit_code(summaries)
 
 
+def load_scheduler():
+    """Resolve APScheduler's version and plugins from this build, even after an in-place upgrade."""
+    if not getattr(sys, "frozen", False):
+        import scheduler
+        return scheduler
+
+    metadata = Path(sys._MEIPASS) / "scheduler-metadata.zip"
+    if not metadata.is_file():
+        raise RuntimeError(f"Scheduler runtime is incomplete: missing {metadata}")
+    sys.path.insert(0, str(metadata))
+    try:
+        import scheduler
+        return scheduler
+    finally:
+        sys.path.remove(str(metadata))
+
+
 def cmd_scheduler(args):
     apply_runtime_env(args)
     import uvicorn
-    import scheduler as scheduler_module
+    scheduler_module = load_scheduler()
 
     scheduler_module.configure_runtime(args.config)
     uvicorn.run(

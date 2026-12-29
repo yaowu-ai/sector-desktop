@@ -1,6 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from importlib.metadata import distribution
 from pathlib import Path
+from zipfile import ZipFile
 from PyInstaller.utils.hooks import collect_submodules
 import patchright
 
@@ -11,6 +13,20 @@ PATCHRIGHT_DRIVER_DIR = PATCHRIGHT_DIR / "driver"
 PATCHRIGHT_DATAS = []
 if PATCHRIGHT_DRIVER_DIR.exists():
     PATCHRIGHT_DATAS.append((str(PATCHRIGHT_DRIVER_DIR), "patchright/driver"))
+
+# A Windows upgrade can leave an empty, older *.dist-info directory next to
+# the new one. Keep the matching version and trigger registry in one file
+# whose name stays constant across upgrades.
+scheduler_dist = distribution("APScheduler")
+if not scheduler_dist.version:
+    raise RuntimeError("APScheduler build metadata has no Version")
+scheduler_metadata = Path(workpath) / "scheduler-metadata.zip"
+with ZipFile(scheduler_metadata, "w") as archive:
+    for filename in ("METADATA", "entry_points.txt"):
+        content = scheduler_dist.read_text(filename)
+        if not content:
+            raise RuntimeError(f"APScheduler build metadata missing {filename}")
+        archive.writestr(f"apscheduler-{scheduler_dist.version}.dist-info/{filename}", content)
 
 LOCAL_HIDDENIMPORTS = [
     "actions",
@@ -39,13 +55,16 @@ a = Analysis(
     [str(SRC / "runtime_cli.py")],
     pathex=[str(SRC)],
     binaries=[],
-    datas=PATCHRIGHT_DATAS,
+    datas=PATCHRIGHT_DATAS + [(str(scheduler_metadata), ".")],
     hiddenimports=LOCAL_HIDDENIMPORTS
     + collect_submodules("core")
     + collect_submodules("platforms")
     + collect_submodules("patchright")
     + [
         "apscheduler.schedulers.asyncio",
+        "apscheduler.triggers.cron",
+        "apscheduler.triggers.date",
+        "apscheduler.triggers.interval",
         "fastapi",
         "patchright.sync_api",
         "ixbrowser_local_api",
