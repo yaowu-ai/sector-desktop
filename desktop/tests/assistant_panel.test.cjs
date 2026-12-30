@@ -122,6 +122,16 @@ test('assistant data scope has no date picker and can clear explicit page contex
   const context = component.props.children[1]; context.props.children[1].props.onClick(); assert.equal(cleared, true);
 });
 
+test('keyword playback skips show the reason and measured time without rewriting raw evidence', () => {
+  const { keywordSkipDetail } = load('platforms/tiktok/pages/KeywordReport.tsx', { '../../../services/api': {} });
+  const entry = { keyword: 'Accommodation', video_id: '7723620287157161249', reason: 'playback_blocked',
+    watched_seconds: 0, target_seconds: 8, visible_players: 2, resume_attempted: true };
+  const text = keywordSkipDetail(JSON.stringify(entry));
+  assert.match(text, /Accommodation.*浏览器阻止播放.*7723620287157161249.*0 \/ 8 秒.*2 个.*已尝试/);
+  assert.match(keywordSkipDetail(JSON.stringify({ ...entry, reason: 'playback_unconfirmed' })), /未确认播放/);
+  assert.equal(keywordSkipDetail('legacy log'), 'legacy log');
+});
+
 test('keyword report counts distinct runs and preserves independent word totals', () => {
   const { summarizeKeywords } = load('platforms/tiktok/pages/KeywordReport.tsx', { '../../../services/api': {} });
   const base = { accountId: 'a', groupId: 'g', groupName: 'Skin', runId: 'r1', keyword: 'care',
