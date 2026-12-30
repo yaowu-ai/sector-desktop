@@ -62,6 +62,7 @@ if payload.get("status") != "ok":
     raise SystemExit(f"profile-stats smoke returned {payload.get('status')!r}")
 PY
 rm -f "${PROFILE_STATS_SMOKE_JSON}"
+"${PYTHON_CMD[@]}" runtime/check_patchright.py "${RUNTIME_EXE}"
 "${PYTHON_CMD[@]}" runtime/check_scheduler.py "${RUNTIME_EXE}"
 
 if [[ "${COPY_TO_TAURI_RESOURCES}" == "1" ]]; then

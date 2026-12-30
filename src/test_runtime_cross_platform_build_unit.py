@@ -19,6 +19,7 @@ class RuntimeCrossPlatformBuildTests(unittest.TestCase):
                                 ("build-runtime.sh", 'if [[ "${COPY_TO_TAURI_RESOURCES}"')):
             with self.subTest(script=name):
                 script = (self.repo / "runtime" / name).read_text(encoding="utf-8")
+                self.assertLess(script.index("runtime/check_patchright.py"), script.index(copy_step))
                 self.assertLess(script.index("runtime/check_scheduler.py"), script.index(copy_step))
 
     def test_macos_runtime_build_validates_native_runtime_not_windows_exe(self):
