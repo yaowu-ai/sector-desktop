@@ -6,6 +6,8 @@ import sys
 import unittest
 import warnings
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -13,7 +15,45 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
+import patchright_runtime
 from patchright_runtime import stop_sync_playwright
+
+
+class PatchrightCompatibilityChecks(unittest.TestCase):
+    def test_driver_patch_works_before_or_after_sync_api_import(self):
+        for suffix in (None, "_transport", "transport"):
+            with self.subTest(transport=suffix):
+                driver = ModuleType("patchright._impl._driver")
+                driver.get_driver_env = lambda: {"_PYI_TEST": "remove", "KEEP": "ok"}
+                driver.compute_driver_executable = lambda: ("node", "cli.js")
+                impl = ModuleType("patchright._impl")
+                impl._driver = driver
+                modules = {"patchright._impl": impl, driver.__name__: driver}
+                if suffix:
+                    consumer = ModuleType(f"patchright._impl.{suffix}")
+                    consumer.get_driver_env = driver.get_driver_env
+                    consumer.compute_driver_executable = driver.compute_driver_executable
+                    modules[consumer.__name__] = consumer
+                with patch.dict(sys.modules, modules):
+                    for name in ("_transport", "transport"):
+                        if name != suffix:
+                            sys.modules.pop(f"patchright._impl.{name}", None)
+                    patchright_runtime._patch_patchright_driver_env()
+                    configured = driver.compute_driver_executable
+                    patchright_runtime._patch_patchright_driver_env()
+                    self.assertIs(driver.compute_driver_executable, configured)
+                    self.assertEqual(driver.get_driver_env(), {"KEEP": "ok"})
+                    self.assertEqual(configured(), ("node", "cli.js"))
+                    if suffix:
+                        self.assertIs(consumer.get_driver_env, driver.get_driver_env)
+                        self.assertIs(consumer.compute_driver_executable, configured)
+
+    def test_missing_chromium_cdp_is_a_failed_startup(self):
+        manager = FakeManager(loop_closed=False)
+        with patch.object(patchright_runtime, "start_sync_playwright",
+                          return_value=(manager, SimpleNamespace(chromium=None))):
+            self.assertEqual(patchright_runtime.patchright_startup_check()["status"], "error")
+        self.assertEqual(manager.exit_calls, 1)
 
 
 class FakeLoop:
