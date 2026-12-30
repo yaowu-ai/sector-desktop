@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sqlite3
 import sys
+import time
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -10,6 +11,7 @@ from patchright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from platforms.tiktok.keyword import build_keyword_plan, run_keyword_warmup
+from platforms.tiktok.keyword_page import player_state, watch_video
 
 FORM = '<form action="/search"><input name="q" type="search"></form>'
 DETAIL = """
@@ -19,7 +21,7 @@ DETAIL = """
  const canvas = document.createElement('canvas');
  const paint = canvas.getContext('2d');
  setInterval(() => paint.fillRect(0,0,20,20), 50);
- document.querySelector('video').srcObject = canvas.captureStream(20);
+ document.querySelector('main video').srcObject = canvas.captureStream(20);
 </script>
 <button aria-pressed="false" onclick="this.setAttribute('aria-pressed','true')">
   <span data-e2e="browse-like-icon">Like</span>
@@ -30,6 +32,12 @@ DETAIL = """
 <textarea placeholder="comment"></textarea>
 <button data-e2e="comment-post" onclick="document.querySelector('textarea').value=''">Post</button>
 </main>
+"""
+PREVIEW = """
+<aside><video muted width="120" height="80"></video>
+<button aria-pressed="false" onclick="throw Error('wrong video')">
+  <span data-e2e="browse-like-icon">Preview</span>
+</button></aside>
 """
 
 
@@ -66,6 +74,12 @@ def main():
         elif url.path.startswith("/@"):
             opened.append(url.path)
             html = DETAIL.replace("<main>", '<main data-video-id="808">') if url.path.endswith("/9") else DETAIL
+            if url.path.endswith("/10"):
+                html = PREVIEW + html.replace("<main>", '<main data-video-id="10">')
+            if url.path.endswith("/20"):
+                html = html.replace("muted autoplay", "muted")
+            if url.path.endswith("/30"):
+                html = '<main data-video-id="30"><video muted></video></main>'
         else:
             return route.abort()
         route.fulfill(status=200, content_type="text/html; charset=utf-8", body=html)
@@ -113,6 +127,36 @@ def main():
         interrupted = run_keyword_warmup(page, plan, conn)
         assert interrupted["end_reason"] == "auth_interrupted"
         assert interrupted["videos"] == 0 and len(opened) == 3
+        detail = context.new_page()
+        diagnostics = {}
+        deadline = time.monotonic() + 20
+        navigate = detail.goto
+
+        def load_blocked_player(*args, **kwargs):
+            navigate(*args, **kwargs)
+            # The test double needs to live in the same JS world as the player probe.
+            detail.evaluate("""() => {
+                const video = document.querySelector('video');
+                Object.defineProperty(video, 'readyState', {get: () => 3});
+                window.playRequests = 0;
+                video.play = () => {
+                    window.playRequests++;
+                    return Promise.reject(new DOMException('', 'NotAllowedError'));
+                };
+            }""")
+
+        with patch.object(detail, "goto", side_effect=load_blocked_player):
+            reason = watch_video(detail, "maker", "30", deadline, 2, diagnostics=diagnostics)
+        assert reason == "playback_blocked", (reason, diagnostics)
+        assert detail.evaluate("window.playRequests") == 1
+        assert diagnostics["resume_attempted"] and diagnostics["watched_seconds"] == 0
+        detail.set_content('<video width="300" height="200"></video>' * 2)
+        assert player_state(detail, "maker", "30", deadline)["reason"] == "player_ambiguous"
+        detail.set_content('<video style="display:none"></video>')
+        assert player_state(detail, "maker", "30", deadline)["reason"] == "player_missing"
+        detail.set_content('<video width="120" height="80"></video><video width="700" height="450"></video>')
+        assert player_state(detail, "maker", "30", deadline)["index"] == 1
+        detail.close()
         browser.close()
     conn.close()
 

@@ -22,7 +22,7 @@ import { Copy, Database, FilterX, PlayCircle, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { usePlatformContext } from "../../../app/PlatformContext";
-import { KeywordRecords, useKeywordReport } from "./KeywordReport";
+import { KeywordRecords, keywordSkipDetail, useKeywordReport } from "./KeywordReport";
 import { PageHeader } from "../../../components/PageHeader";
 import { AssistantAnalyzeButton, AssistantEvidenceNotice, useAssistantEvidenceNavigation } from "../../../components/assistant/AssistantPageTools";
 import type { AssistantEvidence } from "../../../services/assistantTypes";
@@ -624,13 +624,14 @@ const actionLogColumns: ColumnsType<ActionLog> = [
   {
     title: "详情",
     dataIndex: "detail",
-    render: (detail: string) => (
+    render: (detail: string, row) => (
       <Space size={8} align="start" className="full-width">
         <Typography.Paragraph
           style={{ marginBottom: 0, maxWidth: 620, whiteSpace: "pre-wrap" }}
           ellipsis={{ rows: 3, expandable: true, symbol: "展开" }}
         >
-          {detail || "-"}
+          {row.action === "keyword_browse" && row.status === "skip" && detail
+            ? keywordSkipDetail(detail) : detail || "-"}
         </Typography.Paragraph>
         <Tooltip title="复制详情">
           <Button

@@ -11,12 +11,34 @@ const labels: Record<string, string> = {
   no_eligible_videos: "无有效视频", no_results: "无结果", results_exhausted: "结果耗尽",
   target_reached: "达到目标", duration_limit: "到达时限", duplicate: "重复跳过",
   video_mismatch: "视频身份不符", playback_unconfirmed: "未确认播放", watched: "已观看",
+  player_missing: "未找到可见播放器", player_ambiguous: "无法确定主视频",
+  playback_paused: "视频仍处于暂停状态", playback_blocked: "浏览器阻止播放",
+  playback_buffering: "视频加载或缓冲超时", playback_stalled: "播放进度停滞",
+  playback_error: "视频播放出错", playback_ended: "视频提前结束",
+  playback_insufficient: "有效播放时长不足",
   video_error: "视频处理失败", unconfirmed: "未确认", threshold: "未达评论门槛",
   unavailable: "无可用评论", already_liked: "已点赞", already_attempted: "已尝试",
   button_not_found: "未找到按钮", state_unknown: "状态未知", target_changed: "视频已变化",
 };
 const label = (v?: string | null) => v ? labels[v] ?? v : "—";
 const time = (v?: string | null) => v?.slice(0, 19).replace("T", " ") ?? "—";
+
+export function keywordSkipDetail(detail: string) {
+  try {
+    const data = JSON.parse(detail);
+    if (typeof data?.keyword !== "string" || typeof data.video_id !== "string" ||
+        typeof data.reason !== "string" || !Object.prototype.hasOwnProperty.call(labels, data.reason)) return detail;
+    const parts = [data.keyword, label(data.reason), "视频 " + data.video_id];
+    if (typeof data.watched_seconds === "number" && typeof data.target_seconds === "number") {
+      parts.push(`已播放 ${data.watched_seconds} / ${data.target_seconds} 秒`);
+    }
+    if (typeof data.visible_players === "number") parts.push(`可见播放器 ${data.visible_players} 个`);
+    if (data.resume_attempted) parts.push("已尝试恢复播放");
+    return parts.join(" · ");
+  } catch {
+    return detail;
+  }
+}
 
 type Dimension = "account" | "group" | "word";
 const counts = [
