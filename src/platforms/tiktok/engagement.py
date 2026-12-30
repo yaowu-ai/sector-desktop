@@ -192,7 +192,7 @@ def _control_failure(diagnostics, page, control, phase):
         diagnostics.update(phase=phase, control=control_diagnostics(page, control))
 
 
-def _confirm_target_like(page, expected_url, diagnostics):
+def _confirm_target_like(page, expected_url, diagnostics, *, resolve_like=None):
     """Observe the same video for a short fixed window; never retry a toggle."""
     seen_liked = False
     consecutive_liked = 0
@@ -201,7 +201,7 @@ def _confirm_target_like(page, expected_url, diagnostics):
             page.wait_for_timeout(LIKE_CONFIRM_INTERVAL_MS)
             if page.url != expected_url:
                 return False, "video_changed_during_confirmation"
-            btn = target_like_button(page)
+            btn = resolve_like() if resolve_like else target_like_button(page)
             state = toggle_state(btn, "like") if btn is not None else None
         except Exception:
             state = None
@@ -217,12 +217,12 @@ def _confirm_target_like(page, expected_url, diagnostics):
 
 
 def _like_target_video(page, mouse_state, *, attempted_likes=None, video_key=None, diagnostics=None,
-                       before_click=None):
+                       before_click=None, resolve_like=None):
     diagnostics = diagnostics if diagnostics is not None else {}
     diagnostics.update(down_requests=0, up_requests=0, states=[], observed_clicks=None)
     if attempted_likes is not None and video_key in attempted_likes:
         return False, "already_attempted", False
-    btn = _wait_for_control(page, lambda: target_like_button(page))
+    btn = _wait_for_control(page, resolve_like or (lambda: target_like_button(page)))
     if btn is None:
         _control_failure(diagnostics, page, None, "button_lookup")
         return False, "button_not_found", False
@@ -277,7 +277,7 @@ def _like_target_video(page, mouse_state, *, attempted_likes=None, video_key=Non
         finally:
             diagnostics["up_requests"] += 1
             page.mouse.up(button="left")
-        liked, reason = _confirm_target_like(page, original_url, diagnostics)
+        liked, reason = _confirm_target_like(page, original_url, diagnostics, resolve_like=resolve_like)
         if not liked:
             _control_failure(diagnostics, page, control, reason)
         return liked, reason, True

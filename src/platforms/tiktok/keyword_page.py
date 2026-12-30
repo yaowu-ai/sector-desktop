@@ -157,44 +157,138 @@ def search_videos(page, word, deadline, target, seen):
     return list(collected.values())
 
 
-def player_state(page, handle, video_id, deadline):
+def player_state(page, handle, video_id, deadline, *, resume=None):
     check_session(page, deadline)
     if not target_url_matches(page.url, handle, video_id):
-        return None
-    # Do not count a preview, a paused player or a second visible video.
-    return page.evaluate("""id => {
-        const players = [...document.querySelectorAll('video')].filter(v => {
+        return {"reason": "video_mismatch"}
+    return page.evaluate(r"""({id, path, resume}) => {
+        if (location.pathname.replace(/\/$/, "").toLowerCase() !== path)
+            return {reason: "video_mismatch"};
+        const videos = Array.from(document.querySelectorAll("video"));
+        const visible = [];
+        for (const [index, v] of videos.entries()) {
             const r = v.getBoundingClientRect();
-            return r.width && r.height && r.bottom > 0 && r.right > 0 &&
-                r.left < innerWidth && r.top < innerHeight && getComputedStyle(v).visibility !== 'hidden';
-        });
-        if (players.length !== 1) return null;
-        const v = players[0];
-        const card = v.closest('[data-video-id], [data-item-id]');
-        const marker = card?.dataset.videoId || card?.dataset.itemId;
-        if (marker && marker !== id) return {mismatch: true};
-        return {ready: !v.paused && !v.error && v.readyState >= 2, position: v.currentTime};
-    }""", video_id)
+            const w = Math.min(innerWidth, r.right) - Math.max(0, r.left);
+            const h = Math.min(innerHeight, r.bottom) - Math.max(0, r.top);
+            if (w <= 0 || h <= 0 || getComputedStyle(v).visibility !== "visible" ||
+                v.closest('[hidden], [aria-hidden="true"]') ||
+                (v.checkVisibility && !v.checkVisibility({opacityProperty: true}))) continue;
+            const card = v.closest("[data-video-id], [data-item-id]");
+            const link = v.closest('a[href*="/video/"]');
+            const ids = [card?.dataset.videoId, card?.dataset.itemId,
+                         link?.pathname.match(/\/video\/(\d+)/)?.[1]].filter(Boolean);
+            visible.push({index, v, area: w*h, tagged: ids.length > 0,
+                mismatch: ids.some(value => value !== id),
+                detail: !!v.closest('[data-e2e="browse-video"], [data-e2e="video-detail"]'),
+                preview: !!v.closest('aside, [data-e2e="recommend-list"], [data-e2e="search_video-item"]')});
+        }
+        const count = visible.length;
+        if (!count) return {count, reason: "player_missing"};
+        // Trust explicit identity first. Never choose a preview merely because it plays.
+        const candidates = visible.filter(p => !p.preview && !p.mismatch);
+        const matches = candidates.filter(p => p.tagged);
+        const details = candidates.filter(p => p.detail);
+        let selected;
+        if (matches.length) {
+            if (matches.length === 1) selected = matches[0];
+        } else if (details.length === 1) {
+            selected = details[0];
+        } else if (!details.length && candidates.length) {
+            const [first, second] = visible.sort((a,b) => b.area - a.area);
+            if (candidates.includes(first) && (!second ||
+                (first.area >= 2 * second.area && first.area >= innerWidth * innerHeight * 0.1)))
+                selected = first;
+        }
+        if (!selected) return {count, reason: visible.some(p => p.mismatch && !p.preview) &&
+            !candidates.length ? "video_mismatch" : "player_ambiguous"};
+
+        const {v, index} = selected;
+        // Keep the identity local to this document, without exposing media URLs in logs.
+        const key = Symbol.for("account-matrix.keyword.player");
+        if (!v[key] || v[key].src !== v.currentSrc || v[key].stream !== v.srcObject) {
+            v[key] = {src: v.currentSrc, stream: v.srcObject, token: crypto.randomUUID()};
+        }
+        const media = v[key];
+        if (resume === media.token && v.paused && !v.ended && !v.error && v.readyState >= 1) {
+            v.play().catch(error => { media.playError = error.name; });
+        }
+        return {index, count, token: media.token, paused: v.paused, ended: v.ended,
+            seeking: v.seeking, error: v.error?.code, readyState: v.readyState,
+            position: v.currentTime, loop: v.loop, duration: Number.isFinite(v.duration) ? v.duration : null,
+            playError: media.playError};
+    }""", {"id": str(video_id), "path": f"/@{handle}/video/{video_id}".lower(), "resume": resume})
 
 
-def watch_video(page, handle, video_id, deadline, seconds):
+def _playback_issue(state):
+    if state.get("reason"):
+        return state["reason"]
+    if state.get("error"):
+        return "playback_error"
+    if state.get("ended"):
+        return "playback_ended"
+    if state.get("paused") and state.get("playError") == "NotAllowedError":
+        return "playback_blocked"
+    if state["paused"] and state["readyState"] >= 1 and not state.get("seeking"):
+        return "playback_paused"
+    if state["readyState"] < 2 or state.get("seeking"):
+        return "playback_buffering"
+    return None
+
+
+def _played_seconds(previous, current, elapsed):
+    """Do not credit a seek, a different player, or time spent waiting for playback."""
+    if not previous or previous["token"] != current["token"]:
+        return 0
+    delta = current["position"] - previous["position"]
+    if delta < 0 and current.get("loop") and current.get("duration"):
+        delta += current["duration"]
+    if delta <= 0 or delta > elapsed * 2 + 0.25:
+        return 0
+    return min(delta, elapsed)
+
+
+def watch_video(page, handle, video_id, deadline, seconds, *, diagnostics=None):
     url = f"https://www.tiktok.com/@{handle}/video/{video_id}"
     page.goto(url, wait_until="domcontentloaded", timeout=remaining(deadline, 15000))
-    watched = 0
+    watched = 0.0
     previous = None
-    started = time.monotonic()
+    started = last_sample = last_progress = time.monotonic()
+    attempted = False
+    token = None
+    info = diagnostics if diagnostics is not None else {}
+    reason = "player_missing"
     while time.monotonic() - started < seconds + 8:
         state = player_state(page, handle, video_id, deadline)
-        if not target_url_matches(page.url, handle, video_id) or (state and state.get("mismatch")):
+        now = time.monotonic()
+        remaining(deadline)
+        issue = _playback_issue(state)
+        if not target_url_matches(page.url, handle, video_id):
             return "video_mismatch"
-        if state and state["ready"]:
-            position = state["position"]
-            if previous is not None:
-                watched += min(0.5, max(0, position - previous))
-            if watched >= seconds:
-                return "watched"
-            previous = position
-        else:
+        if state.get("token") and state["token"] != token:
+            token = state["token"]
+            watched = 0.0
+            last_progress = now
+        if issue:
             previous = None
+            reason = issue
+            if issue == "playback_paused" and not attempted:
+                attempted = True
+                player_state(page, handle, video_id, deadline, resume=token)
+        else:
+            delta = _played_seconds(previous, state, now - last_sample)
+            watched += delta
+            if delta:
+                last_progress = now
+            reason = "playback_stalled" if now - last_progress >= 2 else "playback_insufficient"
+            previous = state
+        last_sample = now
+        info.update(visible_players=state.get("count", 0), watched_seconds=round(watched, 2),
+                    target_seconds=seconds, resume_attempted=attempted, ready_state=state.get("readyState"),
+                    media_error=state.get("error"), play_error=state.get("playError"))
+        if issue in {"video_mismatch", "playback_error", "playback_blocked", "playback_ended"}:
+            return issue
+        if watched >= seconds:
+            info["token"] = token
+            return "watched"
         page.wait_for_timeout(remaining(deadline, 350))
-    return "playback_unconfirmed"
+    return reason

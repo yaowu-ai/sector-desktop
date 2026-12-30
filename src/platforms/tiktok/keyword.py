@@ -14,7 +14,7 @@ from platforms.tiktok.keyword_page import (
     DeadlineReached, SearchServerError, SessionInterrupted, check_session, player_state, remaining,
     search_videos, watch_video,
 )
-from platforms.tiktok.target_page import toggle_state, unique_visible, video_control_scope
+from platforms.tiktok.target_page import target_like_button, toggle_state, unique_visible, video_control_scope
 from platforms.tiktok.video_info import capture_active_video_info
 
 
@@ -51,7 +51,7 @@ def build_keyword_plan(account, config, conn, *, scheduled=False):
 
 
 def _follow_author(page, handle, verify, deadline):
-    root = video_control_scope(page)
+    root = video_control_scope(page, player=verify())
     if root is None:
         return False
     # Restrict follow to the matching author's header, excluding suggested users.
@@ -91,21 +91,22 @@ def _follow_author(page, handle, verify, deadline):
     return False
 
 
-def _interact(page, plan, conn, item, deadline, result, attempted_authors, actions):
+def _interact(page, plan, conn, item, deadline, result, attempted_authors, actions, player_token):
     handle, video_id = item
     account_id = plan["profile"]["account_id"]
 
     def verify():
         state = player_state(page, handle, video_id, deadline)
-        if not state or state.get("mismatch"):
+        if not player_token or state.get("token") != player_token or state.get("error"):
             raise RuntimeError("video_changed")
+        return page.locator("video").nth(state["index"])
 
     mouse = MouseState(0, 0)
     if random.random() < plan["like_prob"]:
         verify()
         liked, reason, attempted = _like_target_video(
             page, mouse, attempted_likes=plan["attempted_likes"], video_key=video_id,
-            before_click=verify)
+            before_click=verify, resolve_like=lambda: target_like_button(page, player=verify()))
         result["likes"] += int(liked)
         actions["like"] = "ok" if liked else "failed" if attempted else reason
         result["like_failures"] += int(attempted and not liked)
@@ -123,7 +124,7 @@ def _interact(page, plan, conn, item, deadline, result, attempted_authors, actio
     verify()
     actions["comment"] = "threshold"
     if plan["comment_min_videos"]:
-        root = video_control_scope(page)
+        root = video_control_scope(page, player=verify())
         count = unique_visible(root.locator('[data-e2e="comment-count"], [data-e2e="browse-comment-count"]')) if root else None
         if count is None or (_parse_count(count.inner_text(timeout=500)) or 0) < plan["comment_min_videos"]:
             return
@@ -210,14 +211,16 @@ def _browse(page, plan, conn, history):
                 reason = "video_error"
                 try:
                     seconds = random.choices([2, 4, 6, 8, 12, 20], weights=[3, 4, 4, 3, 2, 1])[0]
-                    reason = watch_video(detail, handle, video_id, deadline, seconds)
+                    playback = {}
+                    reason = watch_video(detail, handle, video_id, deadline, seconds, diagnostics=playback)
                     if reason != "watched":
-                        record("skip", word, reason, video_id=video_id)
+                        record("skip", word, reason, video_id=video_id, **playback)
                         continue
                     watched += 1
                     result["videos"] += 1
                     record("ok", word, reason, video_id=video_id)
-                    _interact(detail, plan, conn, (handle, video_id), deadline, result, attempted_authors, actions)
+                    _interact(detail, plan, conn, (handle, video_id), deadline, result, attempted_authors,
+                              actions, playback.get("token"))
                     check_session(detail, deadline)
                 except (SessionInterrupted, DeadlineReached) as exc:
                     if reason != "watched":

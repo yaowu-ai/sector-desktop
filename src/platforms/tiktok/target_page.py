@@ -78,9 +78,9 @@ def profile_follow_button(page, handle):
     return None
 
 
-def video_control_scope(page):
+def video_control_scope(page, *, player=None):
     """Use the visible player's nearest action container, not the recommendations."""
-    videos = visible_items(page.locator("video"), limit=6)
+    videos = [player] if player is not None else visible_items(page.locator("video"), limit=6)
     viewport = page.viewport_size or {"width": 1280, "height": 800}
     for video in videos:
         box = video.bounding_box(timeout=500)
@@ -92,12 +92,14 @@ def video_control_scope(page):
             if root.evaluate("el => ['BODY', 'HTML'].includes(el.tagName)"):
                 break
             if visible_items(root.locator(LIKE_SELECTOR)):
+                if player is not None and len(visible_items(root.locator("video"))) != 1:
+                    return None
                 return root
     return None
 
 
-def target_like_button(page):
-    root = video_control_scope(page)
+def target_like_button(page, *, player=None):
+    root = video_control_scope(page, player=player) if player is not None else video_control_scope(page)
     if root is None:
         return None
     # Prefer video-specific icons over generic text such as 'You may like'.

@@ -9,9 +9,67 @@ from contextlib import ExitStack
 from unittest.mock import MagicMock, patch
 
 from core.runner import publication_exit_code
-from platforms.tiktok import keyword as kw, runner
+from platforms.tiktok import keyword as kw, keyword_page as video, runner
 from platforms.tiktok.keyword_page import parse_video, search_path
 from platforms.tiktok.runner import requested_tiktok_task
+
+
+class PlaybackTests(unittest.TestCase):
+    def setUp(self):
+        self.page = MagicMock(url="https://www.tiktok.com/@maker/video/123")
+        self.time = 0
+        self.page.wait_for_timeout.side_effect = self.advance
+        self.clock = patch.object(video.time, "monotonic", side_effect=lambda: self.time)
+        self.clock.start()
+        self.addCleanup(self.clock.stop)
+
+    def advance(self, milliseconds):
+        self.time += milliseconds / 1000
+
+    def sample(self, **changes):
+        state = dict(token="main", count=2, index=1, paused=False, readyState=3, position=self.time)
+        return {**state, **changes}
+
+    def test_slow_polling_counts_real_progress_without_fixed_half_second_cap(self):
+        self.page.wait_for_timeout.side_effect = lambda ms: self.advance(1200)
+        with patch.object(video, "player_state", side_effect=lambda *args: self.sample()):
+            self.assertEqual(video.watch_video(self.page, "maker", "123", 40, 12), "watched")
+        self.assertLess(self.time, 15)
+
+    def test_paused_player_gets_only_one_resume_attempt(self):
+        with patch.object(video, "player_state", return_value=self.sample(paused=True)) as sample:
+            self.assertEqual(video.watch_video(self.page, "maker", "123", 40, 2), "playback_paused")
+        self.assertEqual(sum(c.kwargs.get("resume") == "main" for c in sample.call_args_list), 1)
+
+    def test_distinct_playback_failures_never_count_as_watched(self):
+        for state, reason in [
+            (self.sample(position=3), "playback_stalled"),
+            (self.sample(readyState=1), "playback_buffering"),
+            (self.sample(error=4), "playback_error"),
+            (self.sample(ended=True), "playback_ended"),
+            ({"reason": "player_ambiguous", "count": 2}, "player_ambiguous"),
+            ({"reason": "player_missing", "count": 0}, "player_missing"),
+        ]:
+            with self.subTest(reason=reason), patch.object(video, "player_state", return_value=state):
+                info = {}
+                self.assertEqual(video.watch_video(self.page, "maker", "123", self.time + 40, 4,
+                                                   diagnostics=info), reason)
+                self.assertEqual(info["watched_seconds"], 0)
+
+    def test_jump_replacement_and_short_loop(self):
+        self.assertEqual(video._played_seconds(self.sample(), self.sample(position=30), .4), 0)
+        self.assertEqual(video._played_seconds(self.sample(), self.sample(position=.3, token="new"), .4), 0)
+        self.assertAlmostEqual(video._played_seconds(self.sample(position=4.8),
+                               self.sample(position=.1, loop=True, duration=5), .4), .3)
+
+    def test_deadline_and_mismatch_stop_recovery(self):
+        with patch.object(video, "player_state", return_value=self.sample(readyState=0)):
+            with self.assertRaises(video.DeadlineReached):
+                video.watch_video(self.page, "maker", "123", 1, 10)
+        self.page.url = "https://www.tiktok.com/@maker/video/999"
+        with patch.object(video, "check_session"):
+            self.assertEqual(video.watch_video(self.page, "maker", "123", 20, 2), "video_mismatch")
+        self.page.evaluate.assert_not_called()
 
 
 class KeywordExecutionTests(unittest.TestCase):
