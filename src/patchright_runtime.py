@@ -123,6 +123,8 @@ def patchright_startup_check() -> dict[str, str]:
         manager, playwright = start_sync_playwright()
         try:
             browser_type = getattr(playwright, "chromium", None)
+            if not callable(getattr(browser_type, "connect_over_cdp", None)):
+                raise RuntimeError("Patchright Chromium CDP API unavailable")
             return {
                 "status": "ok",
                 "detail": f"Patchright sync API started; chromium={browser_type}",
@@ -159,7 +161,7 @@ def patchright_startup_error_detail(manager: Any, exc: Exception) -> str:
 
 def _patch_patchright_driver_env() -> None:
     """Patch Patchright subprocess setup for the packaged Windows runtime."""
-    from patchright._impl import _driver, _transport
+    from patchright._impl import _driver
 
     original_env = _driver.get_driver_env
     if not getattr(original_env, "_account_matrix_patched", False):
@@ -168,22 +170,26 @@ def _patch_patchright_driver_env() -> None:
 
         get_driver_env._account_matrix_patched = True  # type: ignore[attr-defined]
         _driver.get_driver_env = get_driver_env
-        _transport.get_driver_env = get_driver_env
 
     original_executable = _driver.compute_driver_executable
-    if getattr(original_executable, "_account_matrix_patched", False):
-        return
+    if not getattr(original_executable, "_account_matrix_patched", False):
+        def compute_driver_executable() -> tuple[str, str]:
+            executable, entrypoint = original_executable()
+            return (
+                _normalize_windows_node_path(executable),
+                _normalize_windows_node_path(entrypoint),
+            )
 
-    def compute_driver_executable() -> tuple[str, str]:
-        executable, entrypoint = original_executable()
-        return (
-            _normalize_windows_node_path(executable),
-            _normalize_windows_node_path(entrypoint),
-        )
+        compute_driver_executable._account_matrix_patched = True  # type: ignore[attr-defined]
+        _driver.compute_driver_executable = compute_driver_executable
 
-    compute_driver_executable._account_matrix_patched = True  # type: ignore[attr-defined]
-    _driver.compute_driver_executable = compute_driver_executable
-    _transport.compute_driver_executable = compute_driver_executable
+    # Patchright imports these helpers by value. Update any existing bindings
+    # without forcing either the old or the renamed transport module to load.
+    for name in ("patchright._impl._transport", "patchright._impl.transport"):
+        transport = sys.modules.get(name)
+        if transport is not None:
+            transport.get_driver_env = _driver.get_driver_env
+            transport.compute_driver_executable = _driver.compute_driver_executable
 
 
 def _sanitize_driver_env(env: dict[str, str]) -> dict[str, str]:
